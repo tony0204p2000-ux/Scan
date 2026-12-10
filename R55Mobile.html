@@ -355,6 +355,19 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
 #qrDone{background:var(--accent);color:#fff;border-color:var(--accent)}
 #ask{z-index:90}
 
+/* v1.6.4 暫停鍵 */
+.ib.ps{flex:0 0 60px}
+.ib.ps.on{border-color:#d08a00;color:#a86f00;background:#fff6e0}
+@media (prefers-color-scheme: dark){ .ib.ps.on{background:#3a2c08;color:#f0b84a;border-color:#a86f00} }
+/* v1.6.4 按鈕多一顆:步驟說明移到按鈕列上方整行,按鈕平分寬度 */
+.inRow{flex-wrap:wrap}
+.inInfo{flex:1 0 100%;flex-direction:row;align-items:baseline;gap:8px}
+.inInfo small{margin-top:0}
+.inRow .ib{flex:1 1 0;min-width:0}
+.inRow .ib.nx{flex:1.6 1 0}
+.inRow .ib.hide{display:none!important}
+.inInfo{justify-content:flex-start}
+
 </style>
 </head>
 <body>
@@ -378,9 +391,10 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
         <button class="chip hide" id="cZoom" type="button">放大<b></b></button>
         <button class="chip hide" id="cTorch" type="button">手電筒</button>
       </div>
-      <div id="pz" class="hide"><span>已暫停</span><small>對準後按「下一步」才讀,不會誤刷旁邊的條碼</small></div>
+      <div id="pz" class="hide"><span>已暫停,不會讀取</span><small>對準後按下方藍色按鈕才讀,不會誤刷旁邊的條碼</small></div>
       <div id="idle">
         <div id="idleMsg">按下方「開始」啟動相機</div>
+        <button id="btnRecam" class="hide" type="button">📷 重新開相機</button>
         <button id="btnPhoto" type="button">相機打不開?改用拍照</button>
       </div>
       <div id="toast" class="hide"></div>
@@ -391,6 +405,7 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
       <div class="inRow">
         <div class="inInfo"><b id="stepT"></b><small id="stepS"></small></div>
         <button class="ib" id="btnManual" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10h1M11 10h1M15 10h1M7 14h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>手動</span></button>
+        <button class="ib ps" id="btnPause" type="button"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg><span>暫停</span></button>
         <button class="ib nx go" id="btnMain" type="button"><svg viewBox="0 0 24 24"><path d="M6 5l9 7-9 7z" fill="currentColor"/><rect x="16.5" y="5" width="2.8" height="14" rx="1" fill="currentColor"/></svg><span>開始</span></button>
         <button class="ib alt" id="btnAlt" type="button"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="10" r="2.2" fill="currentColor"/></svg><span>換儲位</span></button>
       </div>
@@ -3359,7 +3374,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.6.3（2026-12-10）';
+var VER='v1.6.4（2026-12-10）';
 /* 文字輸入一律大寫（密碼不轉） */
 (function(){
   function ok(el){ return !!el && (el.tagName==='TEXTAREA' || (el.tagName==='INPUT' && ['text','search',''].indexOf((el.getAttribute('type')||'').toLowerCase())>=0)); }
@@ -3509,7 +3524,7 @@ function goRead(){
   if((mode==='mv'||mode==='cnt') && oldSess(mode).length){ guardSess(); return; }
   gate=false; clearTimeout(gateT);
   if(!running){ wantCam=true; startCam(); }
-  if(locStep()) gateT=setTimeout(function(){ if(!gate && locStep()){ gate=true; beep('bad'); toast('沒讀到儲位條碼。對準後再按「下一步」,或按「手動」','warn'); renderScan(); } },6000);
+  if(locStep()) gateT=setTimeout(function(){ if(!gate && locStep()){ gate=true; beep('bad'); toast('沒讀到儲位條碼。對準後再按「刷讀儲位」,或按「手動」','warn'); renderScan(); } },6000);
   setVd('idle','',''); renderScan();
 }
 
@@ -3552,7 +3567,7 @@ function labelDone(){
     beep('bad'); resetIC(); pauseRead(); renderScan(); return;
   }
   IC.stage='loc'; beep('part'); pauseRead();
-  setVd('warn','標籤讀完了 · '+IC.b,'對準儲位條碼後按「下一步」'+(cfg.lastLoc?',或按「沿用 '+cfg.lastLoc+'」':''));
+  setVd('warn','標籤讀完了 · '+IC.b,'對準儲位條碼後按「刷讀儲位」'+(cfg.lastLoc?',或按「沿用 '+cfg.lastLoc+'」':''));
   renderScan();
 }
 function saveIn(loc,src){
@@ -3650,7 +3665,7 @@ function loadOrder(header,lines){
     o.items.push({b:up(f[0]),k:wfUnpack(f[1]),m:f[2]||'',l:f[3]||'',q:f[4]||'',st:'',t:'',rs:'',note:''}); });
   o.items.sort(locSort);
   D.orders.push(o); cfg.active=no; save();
-  pauseRead(); beep('ok'); setVd('ok','已載入「'+o.vendor+'」 · '+o.items.length+' 批','單號 '+no+'。依清單的儲位取出後,對準 KGD 標籤按「下一步」。');
+  pauseRead(); beep('ok'); setVd('ok','已載入「'+o.vendor+'」 · '+o.items.length+' 批','單號 '+no+'。依清單的儲位取出後,對準 KGD 標籤按「刷讀標籤」。');
   renderScan();
 }
 function lockMsg(cur){
@@ -3831,7 +3846,7 @@ function sessDets(dets){
   if(S.wait){
     if(locs.length){
       S.loc=locs[0]; S.wait=false; save(); cur={lot:null,wf:null,t:0}; pauseRead();
-      setVd('ok','儲位 '+S.loc,'對準這一格的標籤後按「下一步」;換格子按「換儲位」'); beep('part'); flash(); renderScan(); return;
+      setVd('ok','儲位 '+S.loc,'對準這一格的標籤後按「刷讀標籤」;換格子按「換儲位」'); beep('part'); flash(); renderScan(); return;
     }
     if(labels.some(function(d){ return !d.two && R55.isLot(up(d.text)); }) && now-locWarnT>3000){ locWarnT=now; setVd('warn','請先刷儲位條碼','這一格的標籤要記在哪個儲位,先刷儲位('+locPre().join('、')+' 開頭)'); beep('bad'); renderScan(); }
     return;
@@ -3865,7 +3880,7 @@ function sessAdd(lot,wf,src){
 }
 function nextLoc(){
   var S=LS[mode]; S.wait=true; save(); cur={lot:null,wf:null,t:0}; pauseRead();
-  setVd('warn','換儲位:對準下一個儲位條碼後按「下一步」',S.loc?'上一格 '+S.loc+' 共 '+recsOf(mode).filter(function(x){ return x.l===S.loc; }).length+' 批':''); renderScan();
+  setVd('warn','換儲位:對準下一個儲位條碼後按「刷讀儲位」',S.loc?'上一格 '+S.loc+' 共 '+recsOf(mode).filter(function(x){ return x.l===S.loc; }).length+' 批':''); renderScan();
 }
 function guardSess(){
   if(askCb) return;
@@ -3966,7 +3981,19 @@ function navCount(){
   if(mode==='mv'||mode==='cnt') return {n:recsOf(mode).length,l:'批未傳回',old:oldSess(mode).length};
   return {n:doneOrders().length,l:'家待傳回',old:oldDone().length};
 }
-function setBtn(id,label,cls){ var b=$(id); b.lastChild.textContent=label; b.className='ib'+(id==='btnMain'?' nx':id==='btnAlt'?' alt':'')+(cls?' '+cls:''); }
+function setBtn(id,label,cls){ var b=$(id); b.lastChild.textContent=label; b.lastChild.style.fontSize=(id==='btnMain' && label.length>4)?(label.length>6?'.72em':'.82em'):''; b.className='ib'+(id==='btnMain'?' nx':id==='btnAlt'?' alt':'')+(cls?' '+cls:''); }
+function stepWord(){
+  if(mode==='in') return IC.stage==='loc'?'刷讀儲位':'刷讀標籤';
+  if(mode==='mv'||mode==='cnt') return LS[mode].wait?'刷讀儲位':'刷讀標籤';
+  return activeOrder()?'刷讀標籤':'刷讀出貨單 QR';
+}
+/* 進分頁自動開相機(只開預覽,讀取仍暫停;有舊資料要先處理時不自動開) */
+var camErr='';
+function autoCam(){
+  if(running||starting||cfg.mode==='recv') return;
+  if((mode==='in' && oldIn().length) || (mode==='ship' && oldDone().length) || ((mode==='mv'||mode==='cnt') && oldSess(mode).length)) return;
+  wantCam=true; startCam();
+}
 function renderScan(){
   $('hDev').textContent=devName();
   var sess=mode==='mv'||mode==='cnt', reading=running && !gate, h='', t='', sub='', nc=navCount();
@@ -3997,21 +4024,30 @@ function renderScan(){
     $('mItemL').classList.add('hide'); $('mLocL').classList.add('hide'); $('mTitle').textContent='手動輸入(標籤讀不到時)';
     if(o) nc={n:okN+'/'+o.items.length,l:o.vendor,old:oldDone().length};
   }
+  var sw=stepWord(), camTxt=camErr?'相機沒有開啟,原因見上方畫面':'相機啟動中…';
+  h=h.replace(/按下一步/g,'按「'+sw+'」'); sub=sub.replace(/按下一步/g,'按「'+sw+'」').replace('按「開始」啟動相機',camTxt);
   $('cur').innerHTML=h; $('stepT').textContent=t; $('stepS').textContent=sub;
-  setBtn('btnMain',!running?'開始':(reading?'讀取中':'下一步'),reading?'':'go');
+  setBtn('btnMain',!running?(camErr?'重新開相機':(starting?'相機啟動中':'開相機')):(reading?'讀取中…':sw),reading?'':'go');
+  $('btnRecam').classList.toggle('hide',!camErr || running);
+  $('btnPause').className='ib ps'+(reading?' on':'')+(running?'':' hide');
   $('pz').classList.toggle('hide',!(running && gate));
-  $('idleMsg').textContent='按下方「開始」啟動相機';
+  $('idleMsg').textContent=camErr||(starting?'相機啟動中…':'相機準備中…');
   $('hCnt').textContent=nc.n; $('hCntL').textContent=nc.l;
   var nb=navCount();
   $('navCnt').textContent=nb.n; $('navSend').classList.toggle('warn',!!nb.old);
   var v=$('vd'); v.className='vd '+vdS.cls; v.innerHTML='<b>'+esc(vdS.b)+'</b>'+(vdS.s?'<div class="s">'+esc(vdS.s)+'</div>':'');
 }
-$('btnMain').onclick=function(){ if(running && !gate){ toast('讀取中…對準條碼就會讀到',''); return; } goRead(); };
+$('btnMain').onclick=function(){ if(running && !gate){ toast('讀取中…對準條碼就會讀到',''); return; } if(!running){ camErr=''; wantCam=true; startCam(); syncMain(); return; } goRead(); };
+$('btnPause').onclick=function(){
+  if(running && !gate){ pauseRead(); setVd('warn','已暫停','對準後按「'+stepWord()+'」繼續讀'); renderScan(); return; }
+  toast('目前已經暫停,不會讀取','');
+};
+$('btnRecam').onclick=function(e){ e.stopPropagation(); camErr=''; wantCam=true; startCam(); syncMain(); };
 $('btnAlt').onclick=function(){
   if(mode==='mv'||mode==='cnt'){ if(!LS[mode].wait) nextLoc(); return; }
   if(mode==='in'){
     if(IC.stage==='loc' && cfg.lastLoc){ saveIn(cfg.lastLoc,'reuse'); return; }
-    if(IC.m||IC.b||IC.wf){ if(IC.b) lastIn={b:IC.b,t:Date.now()}; resetIC(); pauseRead(); setVd('warn','已放棄這張','對準標籤後按「下一步」重新讀'); renderScan(); }
+    if(IC.m||IC.b||IC.wf){ if(IC.b) lastIn={b:IC.b,t:Date.now()}; resetIC(); pauseRead(); setVd('warn','已放棄這張','對準標籤後按「刷讀標籤」重新讀'); renderScan(); }
     return;
   }
   if(activeOrder()) openFinish();
@@ -4036,7 +4072,7 @@ $('mLoc').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.prevent
 $('mOk').onclick=function(){
   if((mode==='mv'||mode==='cnt') && LS[mode].wait){
     var lc=up($('mLoc').value); if(!looksLoc(lc)){ $('sheetErr').textContent='儲位要是 '+locPre().join('、')+' 開頭。'; return; }
-    sheet(false); LS[mode].loc=lc; LS[mode].wait=false; save(); pauseRead(); setVd('ok','儲位 '+lc,'對準這一格的標籤後按「下一步」'); renderScan(); return;
+    sheet(false); LS[mode].loc=lc; LS[mode].wait=false; save(); pauseRead(); setVd('ok','儲位 '+lc,'對準這一格的標籤後按「刷讀標籤」'); renderScan(); return;
   }
   var l=up($('mLot').value), w=wfNorm($('mWf').value);
   if(!R55.isLot(l)){ $('sheetErr').textContent='批號要是 5 碼英文數字混合。'; return; }
@@ -4194,7 +4230,7 @@ function startCam(){
   if(mode==='ship' && oldDone().length){ guardShip(); return; }
   if((mode==='mv'||mode==='cnt') && oldSess(mode).length){ guardSess(); return; }
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ $('idleMsg').textContent='這個開啟方式無法使用即時相機。請用 https 網址開啟,或改用拍照。'; return; }
-  $('idleMsg').textContent='啟動相機中…'; starting=true;
+  $('idleMsg').textContent='啟動相機中…'; starting=true; camErr=''; syncMain();
   var vc={width:{ideal:cfg.res==='std'?1920:3840},height:{ideal:cfg.res==='std'?1080:2160},frameRate:{ideal:30}};
   if(cfg.cam) vc.deviceId={exact:cfg.cam}; else vc.facingMode={ideal:'environment'};
   navigator.mediaDevices.getUserMedia({audio:false,video:vc}).then(function(s){
@@ -4215,7 +4251,8 @@ function startCam(){
     starting=false; stopCam();
     if(cfg.cam && e && (e.name==='OverconstrainedError'||e.name==='NotFoundError'||e.name==='NotReadableError')){ cfg.cam=''; save(); startCam(); return; }
     wantCam=false;
-    $('idleMsg').textContent=(e&&e.name==='NotAllowedError')?'相機權限被拒絕。請到瀏覽器的網站設定把相機改成允許。':(e&&e.name==='NotFoundError')?'找不到相機。':'相機無法啟動('+((e&&e.name)||'未知')+')。';
+    camErr=(e&&e.name==='NotAllowedError')?'相機權限被拒絕。請到瀏覽器的網站設定把相機改成允許,再按「重新開相機」。':(e&&e.name==='NotFoundError')?'找不到相機。':(e&&e.name==='NotReadableError')?'相機被其他 App 占用,關掉後按「重新開相機」。':'相機無法啟動('+((e&&e.name)||'未知')+')。';
+    $('idleMsg').textContent=camErr; syncMain();
   });
 }
 function syncMain(){ try{ renderScan(); }catch(e){} }
@@ -4294,7 +4331,7 @@ function setMode(m,sub){
   }
   unmountFrame(); $('vFrame').classList.remove('on'); $('vScan').classList.add('on');
   if(m!==mode){ mode=m; cur={lot:null,wf:null,t:0}; setVd('idle','',''); pauseRead(); }
-  renderScan(); syncChips();
+  renderScan(); syncChips(); autoCam();
   if(mode==='in' && oldIn().length) guardIn();
   else if(mode==='ship' && oldDone().length) guardShip();
   else if((mode==='mv'||mode==='cnt') && oldSess(mode).length) guardSess();
