@@ -239,7 +239,8 @@ details.card[open] summary{margin-bottom:10px}
         <li><b>新創誠</b><span>QR Code 以「&amp;」分隔 → 第 3 欄 Lot No、第 5 欄 Good Die</span></li>
         <li><b>羽鈞</b><span>外箱「右下角」QR → 批號、刻號（沒有顆數；用刻號比對 WAFER_LIST，沒有刻號才比片數 M_IN_QTY）；上方的箱號 QR 不能掃</span></li>
         <li><b>愛普</b><span>(1T)LOT 與 (Q)QTY 兩個條碼，順序不拘；LOT 尾端的 AAA 會自動忽略</span></li>
-        <li><b>其他</b><span>Lot No 與 Qty 分開的條碼（如弘憶）：鏡頭掃過兩個條碼即可，順序不拘，片數、日期等其他數字條碼會自動略過</span></li>
+        <li><b>Zentel</b><span>ZENTEL JAPAN 外廠標籤：(1T)LOT 與 (Q)QTY 兩個條碼，順序不拘；(W)QTY 是片數、料號條碼都會自動略過</span></li>
+        <li><b>其他</b><span>Lot No 與 Qty 分開的條碼（如弘憶）：鏡頭掃過兩個條碼即可，順序不拘，片數、日期等其他數字條碼會自動略過（應收 1,000 顆以上時，1～25 一律當片數）</span></li>
         <li><b>純文字</b><span>沒有條碼的標籤（如聯強、艾睿、光菱）：在核對清單點該筆人工核對</span></li>
         <li><b>無條碼</b><span>在核對清單點該筆 → 對照實物 → 確認相符</span></li>
       </ul>
@@ -339,6 +340,7 @@ details.card[open] summary{margin-bottom:10px}
         <li><b>新創誠</b><span>QR：第 3 欄 Lot、第 5 欄 Good Die</span></li>
         <li><b>羽鈞</b><span>右下角 QR（比刻號）</span></li>
         <li><b>愛普</b><span>(1T)LOT ＋ (Q)QTY 條碼</span></li>
+        <li><b>Zentel</b><span>(1T)LOT ＋ (Q)QTY 條碼，(W) 片數略過</span></li>
         <li><b>其他</b><span>Lot、Qty 分開的條碼，順序不拘</span></li>
         <li><b>無條碼</b><span>點清單項目人工核對</span></li>
       </ul>
@@ -589,6 +591,7 @@ function logEx(type,lot,qty,vendor,note){
   exlog.unshift({type:type,lot:String(lot),qty:String(qty),vendor:vendor||'',time:new Date().toISOString(),note:note});
 }
 function check(lot,qty,vendor,part,kind,wl){
+  lastDone=Date.now();
   var cands=lotIdxs(lot), i=cands[0];
   if(cands.length>1){   /* 拆批:優先「還沒核對、數量/刻號相符」那筆;其次已核對相符(重複掃);再其次第一筆未核對 */
     var pick=function(f){ for(var j=0;j<cands.length;j++) if(f(recs[cands[j]])) return cands[j]; };
@@ -660,16 +663,26 @@ function handle(raw,fromCamera){
   }
   else if(p.single!==undefined){
     var v=p.single, i=lotIdx(v), isNum=/^\d[\d,]*$/.test(v);
-    if(pending>=0 && isNum && (i===undefined || lotHasQty(pending,normQty(v)))){
+    if(pending>=0 && isNum && i===undefined && !lotHasQty(pending,normQty(v)) && isWfCnt(normQty(v),pending)){
+      /* 條碼槍刷到片數(1~25):略過,繼續等 Qty */
+      res={cls:'info',title:'略過片數 '+v+'，請刷 Qty（顆數）',rec:recs[pending],scanLot:recs[pending].lot,vendor:'分開掃描',short:'略過片數'};
+      showResult(res); return res;
+    }else if(pending>=0 && isNum && (i===undefined || lotHasQty(pending,normQty(v))) && !fromCamera && oddQty(v,pending)){
+      /* 條碼槍:可能刷到日期/片數,先問 */
+      var why=oddQty(v,pending); askQty(recs[pending].lot,v,why);
+      res={cls:'warn',title:'⚠️ 請確認這是不是 Qty',detail:'掃到 '+v+'（'+why+'）',short:'確認 Qty'};
+      showResult(res); return res;
+    }else if(pending>=0 && isNum && (i===undefined || lotHasQty(pending,normQty(v)))){
       /* 正在等 Qty:純數字就當 Qty(除非它同時是另一筆的 Lot No、而且不是等待中那筆的數量) */
-      var lot=recs[pending].lot; pending=-1;
+      var lot=recs[pending].lot; pending=-1; clearBad();
       res=check(lot,v,'分開掃描');
-    }else if(i!==undefined && fromCamera && lotIdxs(v).some(function(j){ return recs[j].status!=='ok' && seenNum(normQty(recs[j].qty)); })){
-      pending=-1;
-      var hit=lotIdxs(v).filter(function(j){ return recs[j].status!=='ok' && seenNum(normQty(recs[j].qty)); })[0];
+    }else if(i!==undefined && fromCamera && pairNum(i,Date.now())){
+      pending=-1; clearBad();
+      var now2=Date.now(), L2=seenLot[i];
+      var hit=lotIdxs(v).filter(function(j){ if(recs[j].status==='ok') return false; var o=liveNum(normQty(recs[j].qty),now2); return numOk(o,L2) && o.first-L2.first<=PAIR; })[0];
       res=check(recs[hit].lot,recs[hit].qty,'分開掃描');
     }else if(i!==undefined){
-      pending=i;
+      pending=i; pendAt=Date.now(); clearBad();
       res={cls:'info',title:'已讀到 Lot No，請接著掃 Qty',rec:recs[i],scanLot:v,vendor:'分開掃描',short:'Lot '+recs[i].lot+'，請掃 Qty'};
     }else if(pending>=0){
       res={cls:'warn',title:'⚠️ 這不是數量條碼',detail:'正在等 '+recs[pending].lot+' 的 Qty，掃到：'+v,short:'請掃 Qty 條碼'};
@@ -693,40 +706,97 @@ function wanted(text){
   if(lotIdx(p.single)!==undefined) return true;
   return pending>=0 && /^\d[\d,]*$/.test(p.single);
 }
-/* 相機分開掃描:同一張標籤常有好幾個數字條碼(片數、日期…)。
-   先記下鏡頭看過的數字,只收「等於應收數量」的那一個,Lot 和 Qty 誰先讀到都可以 */
-var seen={};
-function seenNum(n){ var t=seen[n]; return t && Date.now()-t<15000; }
-/* 同一張標籤若同時有「整張的 QR/二維碼」和「單獨的 Lot 條碼」,優先用 QR(一次核對完):
-   單獨 Lot 條碼第一次看到先記著不收,0.8 秒後還在鏡頭裡才收;拍照讀取時就會繼續找到 QR。
-   沒有 QR 的標籤(如弘憶):看到 Lot 後再看到相符的數量條碼,直接配對完成 */
-var seenLot={}, okAt={};
+/* 相機分開掃描(v2):同一張標籤常有好幾個數字條碼(片數、日期…),只收「等於應收數量」的那一個。
+   防跨標籤:每個條碼記「這次出現在鏡頭的起始時間 first / 最後看到 last」(離開鏡頭 1.5 秒就算重新出現)。
+   數字要在 Lot 出現前 1.5 秒內或之後才出現,而且是「上一筆核對完之後」才進入鏡頭的,才能配對;
+   上一張標籤一直留在鏡頭裡的數字(核對前就在),離開鏡頭 1.5 秒前都不會被拿去配下一張。 */
+var GAP=1500, PAIR=6000, LIVE=2500, PRE=1500;
+var seen={}, seenLot={}, okAt={}, pendAt=0, lastDone=0;
+/* 片數:應收顆數 1,000 以上時,1~25 的數字是片數(如 Zentel 的 (W)QTY),不是 Qty */
+function isWfCnt(n,i){ n=Number(n); return i>=0 && recs[i] && n>=1 && n<=25 && normQty(recs[i].qty)>=1000; }
+function numOk(o,L){ return !!(o && L && o.first>lastDone && o.first>=L.first-PRE); }
+function sight(map,k,now){ var o=map[k]; if(!o || now-o.last>GAP){ o=map[k]={first:now,last:now}; } else o.last=now; return o; }
+function liveNum(n,now){ var o=seen[n]; return o && now-o.last<LIVE ? o : null; }
+/* 鏡頭裡和 Lot(第 k 筆)一起出現、等於應收數量的數字 */
+function pairNum(k,now){
+  var L=seenLot[k]; if(!L || now-L.last>LIVE) return false;
+  return lotIdxs(recs[k].lot).some(function(j){ if(recs[j].status==='ok') return false; var o=liveNum(normQty(recs[j].qty),now); return numOk(o,L) && o.first-L.first<=PAIR; });
+}
 function camWanted(text){
   var p=parseLabel(text), now=Date.now();
   if(p && p.single!==undefined && /^\d[\d,]*$/.test(p.single)){
-    var n=normQty(p.single); seen[n]=now;
-    if(pending>=0) return lotHasQty(pending,n);
+    var n=normQty(p.single), o=sight(seen,n,now);
+    if(pending>=0){
+      if(!lotHasQty(pending,n)){ if(!isWfCnt(n,pending) && numOk(o,seenLot[pending])) noteBad(n); return false; }
+      return numOk(o,seenLot[pending]);
+    }
     for(var k in seenLot){
-      if(now-seenLot[k]<15000 && recs[k] && recs[k].status!=='ok' && lotHasQty(+k,n)){ pending=+k; return true; }
+      var L=seenLot[k];
+      if(now-L.last<LIVE && recs[k] && recs[k].status!=='ok' && lotHasQty(+k,n) && numOk(o,L) && o.first-L.first<=PAIR){ pending=+k; pendAt=now; return true; }
     }
     return false;
   }
-  if(p && p.single!==undefined && pending<0){
+  if(p && p.single!==undefined){
     var i=lotIdx(p.single);
-    /* 分開掃描剛完成:同一張標籤的 Lot 條碼還在鏡頭裡,10 秒內不要再跳「已核對過」 */
-    if(i!==undefined && recs[i].status==='ok' && okAt[i] && now-okAt[i]<10000) return false;
     if(i!==undefined){
-      if(lotIdxs(recs[i].lot).some(function(j){ return seenNum(normQty(recs[j].qty)); })) return true;
-      var t=seenLot[i];
-      if(!t || now-t>15000){ seenLot[i]=now; return false; }
-      return now-t>800;
+      var L=sight(seenLot,i,now);
+      if(pending===i) return false;
+      if(pending>=0) return L.first>pendAt && now-L.first>800;   /* 正在等別筆的 Qty:換到新標籤(新出現且停 0.8 秒)才改等這筆 */
+      /* 分開掃描剛完成:同一張標籤的 Lot 條碼還在鏡頭裡,10 秒內不要再跳「已核對過」 */
+      if(recs[i].status==='ok' && okAt[i] && now-okAt[i]<10000) return false;
+      if(pairNum(i,now)) return true;
+      /* 同一張標籤若同時有整張的 QR,優先用 QR:單獨 Lot 條碼要持續 0.8 秒才收 */
+      return now-L.first>800;
     }
   }
   return wanted(text);
 }
 function seenList(){
-  var now=Date.now(); return Object.keys(seen).filter(function(k){ return now-seen[k]<15000; }).map(function(k){ return Number(k).toLocaleString('en-US'); });
+  var now=Date.now(); return Object.keys(seen).filter(function(k){ return now-seen[k].last<LIVE && (pending<0 || (!isWfCnt(k,pending) && numOk(seen[k],seenLot[pending]))); }).map(function(k){ return Number(k).toLocaleString('en-US'); });
 }
+/* ---- 相機等 Qty 時讀到不相符的數字:畫面上立刻出現「判為 Qty 不符」按鈕(不用等) ---- */
+var badNums=[], camH=null;
+function noteBad(n){
+  if(isNaN(n) || badNums.indexOf(n)>=0) return;
+  badNums.push(n); if(badNums.length>3) badNums.shift();
+  setTimeout(drawBadBar,0);
+}
+function clearBad(){ badNums=[]; var b=$('qbadBar'); if(b) b.remove(); }
+function drawBadBar(){
+  var old=$('qbadBar'); if(old) old.remove();
+  if(pending<0 || !badNums.length) return;
+  var host=document.querySelector('.psx')||document.body;
+  var d=document.createElement('div'); d.id='qbadBar';
+  d.style.cssText='position:fixed;left:10px;right:10px;bottom:26%;z-index:2147483647;background:rgba(20,24,30,.92);border:2px solid #f0883e;border-radius:12px;padding:10px;color:#fff;font:14px/1.4 "PingFang TC","Microsoft JhengHei",sans-serif;text-align:center';
+  var r=recs[pending];
+  d.innerHTML='<div style="margin-bottom:6px">'+esc(r.lot)+' 應收 <b>'+esc(fmtQty(r.qty))+'</b>，標籤上的數量是下面哪一個？</div>'+
+    badNums.map(function(n){ return '<button data-n="'+n+'" style="margin:3px;padding:10px 14px;font-size:16px;border-radius:8px;border:0;background:#da3633;color:#fff">❌ '+Number(n).toLocaleString('en-US')+' → 判為不符</button>'; }).join('')+
+    '<div style="font-size:12px;color:#aaa;margin-top:4px">都不是就繼續對準 Qty 條碼</div>';
+  d.onclick=function(e){
+    var b=e.target.closest('button'); if(!b || pending<0) return;
+    var n=b.getAttribute('data-n'), lot=recs[pending].lot; pending=-1; clearBad();
+    var res=check(lot,n,'分開掃描'); showResult(res); save(); render();
+    if(camH) camH.say('❌ '+res.short,'bad');
+    try{ if(navigator.vibrate) navigator.vibrate([120,80,120,80,200]); }catch(e2){}
+  };
+  host.appendChild(d);
+}
+/* 條碼槍/手動:等 Qty 時掃到「像日期」或差距 10 倍以上的數字,先問是不是 Qty */
+function oddQty(v,i){
+  var s=String(v).replace(/,/g,''), n=normQty(v), e=normQty(recs[i].qty);
+  if(/^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(s) && n!==e) return '看起來像日期';
+  if(e>0 && n>0 && (n>=e*10 || n<=e/10)) return '和應收數量差很多';
+  return '';
+}
+function askQty(lot,v,why){
+  modal('這是 Qty 嗎？',lot+' 應收 '+fmtQty(recs[pending].qty)+'\n掃到 '+v+'（'+why+'）\n\n可能刷到日期、片數或其他條碼。',function(){
+    if(pending<0) return; pending=-1; var res=check(lot,v,'分開掃描'); showResult(res); save(); render();
+  },'是 Qty，判定');
+  var c=$('mCancel'); c.textContent='不是，忽略';
+  c.onclick=function(){ $('modal').hidden=true; c.textContent='取消'; showResult({cls:'info',title:'已忽略，請接著掃 Qty',rec:recs[pending],scanLot:lot,vendor:'分開掃描',short:'請掃 Qty'}); };
+  var ok=$('mOk'), f=ok.onclick; ok.onclick=function(){ c.textContent='取消'; f(); };
+}
+
 
 /* ---------- 畫面 ---------- */
 function showResult(r){
@@ -751,7 +821,7 @@ function showResult(r){
   if(r.detail) h+='<div class="rd">'+esc(r.detail)+'</div>';
   if(r.cls==='info') h+='<div class="ra"><button id="cancelPend">取消，重新掃 Lot</button></div>';
   el.innerHTML=h;
-  var cb=$('cancelPend'); if(cb) cb.onclick=function(){ pending=-1; showResult({cls:'',title:'已取消',detail:'請重新掃描。'}); render(); };
+  var cb=$('cancelPend'); if(cb) cb.onclick=function(){ pending=-1; clearBad(); showResult({cls:'',title:'已取消',detail:'請重新掃描。'}); render(); };
 }
 
 function render(){
@@ -962,9 +1032,9 @@ function camFormats(){
 document.addEventListener('change',function(e){ if(e.target && e.target.closest && e.target.closest('.psx')) photoUntil=Date.now()+20000; },true);
 document.addEventListener('click',function(e){ var b=e.target&&e.target.closest&&e.target.closest('.psx button'); if(b && /拍照/.test(b.textContent)) photoUntil=Date.now()+60000; },true);
 function startScan(){
-  seen={}; seenLot={}; lastRead=Date.now(); clearInterval(idleT);
+  seen={}; seenLot={}; pendAt=0; clearBad(); lastRead=Date.now(); clearInterval(idleT);
   if(!window.PhoneScan){ modal('掃描模組沒有載入','請從 GitHub 網址開啟這一頁（需與 scanner.js 放在同一個資料夾）。\n也可以先用「手動輸入」或藍牙條碼槍。'); return; }
-  var h=PhoneScan.open({
+  var h=camH=PhoneScan.open({
     title:'收料核對', formats:camFormats,
     need1d:POLY()?function(){ return false; }:undefined, hybrid:POLY(),
     /* polyfill:每 3 格才試一次轉 90 度(手機橫拿時用),其他格省下時間 */
@@ -982,7 +1052,7 @@ function startScan(){
       }
       /* 等 Qty 時讀到不相符的數字:提示讀到什麼,但不算錯(可能是片數、日期條碼) */
       if(!ok && pending>=0 && Date.now()-hintT>1500 && /^\d[\d,]*$/.test(String(text).trim())){
-        hintT=Date.now(); var msg='👉 '+recs[pending].lot+' 等 Qty '+fmtQty(recs[pending].qty)+'｜讀到 '+seenList().join('、')+'，不是';
+        hintT=Date.now(); var msg='👉 '+recs[pending].lot+' 等 Qty '+fmtQty(recs[pending].qty)+'｜讀到 '+seenList().join('、')+'，不是（標籤印錯就按下方按鈕）';
         setTimeout(function(){ h.say(msg,'warn'); },0);
       }
       return ok;
@@ -998,7 +1068,7 @@ function startScan(){
       try{ if(r.cls==='bad' && navigator.vibrate) navigator.vibrate([120,80,120,80,200]); }catch(e){}
       return r.short;
     },
-    onClose:function(){ clearInterval(idleT); }
+    onClose:function(){ clearInterval(idleT); clearBad(); camH=null; }
   });
   /* 一直沒讀到任何條碼:提示靠近/放大/拍照讀取 */
   idleT=setInterval(function(){
