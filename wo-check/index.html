@@ -117,6 +117,7 @@
   .vhead .vst{display:flex;align-items:center;gap:8px;flex:1 1 100%;margin-top:2px}
   .vhead .vst .tag{font-size:12px}
   .vhead .rbtn{border:1px solid #57606a;background:#fff;color:#24292f;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:600}
+  .ownbox{margin:8px 0;padding:8px 10px;border:2px solid #8250df;border-radius:8px;background:#fbefff;color:#6639ba;font-weight:700;line-height:1.7}
   .pullhead{background:var(--danger);color:#fff;font-weight:700;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:16px}
   .splitnote{margin:8px 0;padding:8px 10px;border:2px solid var(--danger);border-radius:8px;background:#ffebe9;color:var(--danger);font-weight:700}
   .pull{font-size:20px;font-weight:700;font-family:Consolas,monospace;color:var(--danger)}
@@ -228,10 +229,8 @@
 <!-- 1 工單 -->
 <section class="screen on" id="sc-load">
   <div class="srcbtns">
-    <button class="btn qrimp" id="qrImpBtn" type="button">📷 掃描點交清單<br>QR Code<small>出貨單第一聯右上角</small></button>
-    <button class="btn fileimp" id="fileBtn" type="button">📂 上傳檔案<small>ZRSUB019 / 未完成工單</small></button>
+    <button class="btn qrimp" id="qrImpBtn" type="button">📷 掃描點交清單<br>QR Code<small>點交核對單右上角</small></button>
   </div>
-  <input id="fileInput" type="file" accept=".txt,.xlsx,.xlsm,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
   <div class="appVer" style="text-align:right;font-size:12px;color:#8c959f;margin:4px 2px 0"></div>
   <div id="loadMsg" class="muted" style="color:var(--danger);font-size:13px;margin-top:6px"></div>
   <button class="btn primary retbtn" id="retBtnLoad" type="button">📤 回傳刷讀資料到電腦（QR Code）</button>
@@ -3332,7 +3331,7 @@ function verdictHtml(sm){
 }
 /* 可收合的區塊：預設收起，按 ＋ 展開 */
 /* 版本流水號：每次有改動就往上加（電腦版、手機版共用） */
-const APP_VER = 'V5.8';
+const APP_VER = 'V6.7';
 document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.appVer').forEach(e => e.textContent = '版本 ' + APP_VER));
 function foldHtml(title, inner, extraClass, actions){
   return `<details class="fold ${extraClass || ''}"><summary><span class="ft">${title}</span><span class="fact">${actions || ''}<span class="pm"></span></span></summary>${inner}</details>`;
@@ -3487,7 +3486,8 @@ const slotsPack = list => compress(list).replace(/\s/g, '').replace(/,/g, '.').r
 const slotsUnpack = s => { const out = []; String(s || '').split('.').filter(Boolean).forEach(p => { const [a, b] = p.split('-').map(Number); for(let n = a; n <= (b || a); n++) out.push(pad2(n)); }); return out; };
 
 /* 點交清單 QR：一家廠商（＋出貨日期）一組 */
-async function listQrTexts(files, key){
+/* idx：同一天其他廠商的批號＋刻號（[{code, sd, lot, slots}]），手機刷到不在這家工單的 Wafer 時可以馬上知道是哪一家的 */
+async function listQrTexts(files, key, idx){
   const g = vendorGroups(files).find(x => x.name === key); if(!g) return [];
   // 已取消的項次也放進去（標 C）：手機合併新清單時才知道哪些已取消，已刷到的會提醒取出
   const recs = []; vFiles(files, key).forEach(f => f.records.forEach(r => recs.push(r)));
@@ -3496,15 +3496,17 @@ async function listQrTexts(files, key){
   const header = ['L1', vCodeOf(g.vendor), g.vendor, g.date || '', time].join('|');
   const lines = recs.map(r => { const sl = []; r.wafers.forEach(w => splitSlots(w.slots).forEach(s => { const n = parseInt(s, 10); if(!isNaN(n)) sl.push(pad2(n)); }));
     return [r.wo, r.part, String(r.lot).toUpperCase(), slotsPack(sl), r.wsize || ''].concat(r.cancel ? ['C'] : []).join('|'); });
-  return {texts:await qrPack('WQ', header, lines, QR_MAX_LIST), time};
+  (idx || []).forEach(x => lines.push(['X', x.code, x.sd === (g.date || '') ? '' : x.sd, String(x.lot).toUpperCase(), slotsPack(x.slots)].join('|')));
+  return {texts:await qrPack('WQ', header, lines, QR_MAX_LIST), time, nIdx:(idx || []).length};
 }
 /* 掃到的點交清單 QR → 檔案物件（跟上傳檔案一樣的格式） */
 function listFromQr(header, lines){
   const h = header.split('|'), code = h[1] || '', vendor = normVendor(h[2] || ''), date = h[3] || '', time = h[4] || '';
   if(code) VCODE[vKey(vendor)] = code;
-  const records = lines.map(l => { const [wo, part, lot, sl, sz, c] = l.split('|'); const slots = slotsUnpack(sl);
+  const idx = lines.filter(l => l.startsWith('X|')).map(l => { const [, c, sd, lot, sl] = l.split('|'); return {code:c, sd:sd || date, lot, slots:slotsUnpack(sl)}; });
+  const records = lines.filter(l => !l.startsWith('X|')).map(l => { const [wo, part, lot, sl, sz, c] = l.split('|'); const slots = slotsUnpack(sl);
     return {wo, part, lot, plant:'RT2', qty:slots.length, wsize:sz || '', wafers:[{die:part, fab:'', slots:slots.join(',')}], cancel:c === 'C'}; });
-  return {name:`QR｜${vendor}｜${date}`, src:`QR:${vendor}|${date}`, vendor, vcode:code, printDate:date, kind:'清單QR', qrTime:time, records, excluded:0};
+  return {name:`QR｜${vendor}｜${date}`, src:`QR:${vendor}|${date}`, vendor, vcode:code, printDate:date, kind:'清單QR', qrTime:time, records, excluded:0, idx:idx.length ? idx : null};
 }
 /* 手機錯誤清單 QR */
 async function errorQrTexts(sm, key, boxes){
@@ -3526,17 +3528,26 @@ function errorFromQr(header, lines){
   return rep;
 }
 /* 手機回傳刷讀資料（一次回傳所有刷過的廠商）：只放 工號、廠商、批號、刻號；電腦端套用工單資料組出完整明細 */
+/* 時間戳 → 'YYYY/MM/DD HH:MM:SS'（刷讀時間到秒，給調閱錄影用） */
+function tsText(ms){ const d = new Date(ms); return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+function tsParse(t){ const m = /^(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d)(?::(\d\d))?$/.exec(String(t || '').trim()); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() : NaN; }
 async function returnQrTexts(groups, emp){
   const t = new Date(), time = `${t.getFullYear()}/${pad2(t.getMonth() + 1)}/${pad2(t.getDate())} ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
   // 每家附上手機清單時間（qt）：電腦判斷之後才取消的工單，手機當時知不知道
-  const vt = groups.map(g => { const i = g.key.indexOf('｜'), v = i < 0 ? g.key : g.key.slice(0, i), d = i < 0 ? '' : g.key.slice(i + 1); return [vCodeOf(v), v, d, g.qt || ''].join('~'); });
+  // 每家附上「第一顆刷讀時間」（t0），每顆只帶相差秒數（36 進位），電腦還原成每顆的刷讀時間（到秒）
+  const t0s = groups.map(g => { const ts = activeBoxes(g.boxes).map(b => b.ts).filter(x => x > 0); return ts.length ? Math.min(...ts) : 0; });
+  const vt = groups.map((g, gi) => { const i = g.key.indexOf('｜'), v = i < 0 ? g.key : g.key.slice(0, i), d = i < 0 ? '' : g.key.slice(i + 1); return [vCodeOf(v), v, d, g.qt || '', t0s[gi] ? tsText(t0s[gi]) : ''].join('~'); });
   const header = ['R1', String(emp || '').replace(/[|~;\n]/g, ''), time, vt.join(';')].join('|');
-  const lines = []; groups.forEach((g, i) => activeBoxes(g.boxes).forEach(b => lines.push([i, String(b.lot).toUpperCase(), slotsPack(b.slots)].concat(b.part ? [String(b.part).replace(/[|;\n]/g, '')] : []).join('|'))));
+  const lines = []; groups.forEach((g, i) => activeBoxes(g.boxes).forEach(b => {
+    const part = b.part ? String(b.part).replace(/[|;\n]/g, '') : '', dt = t0s[i] && b.ts > 0 ? Math.round((b.ts - t0s[i]) / 1000).toString(36) : '';
+    lines.push([i, String(b.lot).toUpperCase(), slotsPack(b.slots)].concat(dt ? [part, dt] : part ? [part] : []).join('|')); }));
   return {texts:await qrPack('WR', header, lines, QR_MAX_RET), time, nV:groups.length, nB:lines.length};
 }
 function returnFromQr(header, lines){
-  const h = header.split('|'), vs = (h[3] || '').split(';').filter(Boolean).map(x => { const [code, name, date, qt] = x.split('~'); return {code, name, date, qt:qt || '', boxes:[]}; });
-  lines.forEach(l => { const [i, lot, sl, part] = l.split('|'); const v = vs[+i]; if(v) v.boxes.push({b:v.boxes.length + 1, lot, slots:slotsUnpack(sl), time:'', part:part || ''}); });
+  const h = header.split('|'), vs = (h[3] || '').split(';').filter(Boolean).map(x => { const [code, name, date, qt, t0] = x.split('~'); return {code, name, date, qt:qt || '', t0:t0 || '', boxes:[]}; });
+  lines.forEach(l => { const [i, lot, sl, part, dt] = l.split('|'); const v = vs[+i]; if(!v) return;
+    const base = tsParse(v.t0), time = !isNaN(base) && dt ? tsText(base + parseInt(dt, 36) * 1000) : '';
+    v.boxes.push({b:v.boxes.length + 1, lot, slots:slotsUnpack(sl), time, part:part || ''}); });
   return {emp:h[1] || '', time:h[2] || '', vendors:vs};
 }
 const ISSUE_TITLE = {nolot:'整顆不出請取出（批號不在工單）', overlap:'標籤刻號重複請核對', extra:'刻號不在工單（部分不出請分片）', short:'刻號少了', unscanned:'未刷讀'};
@@ -3643,9 +3654,9 @@ function renderBottom(){
 function nextVendor(){
   const others = vendorGroups(files).filter(g => g.active && g.name !== curVendor);
   if(!others.length){ go('load'); setTimeout(openQrImport, 200); return; }
-  openSheet('plain vpick', '要掃描哪家廠商？', '<div class="muted">選已載入的廠商，或掃新的出貨單 QR Code</div>',
-    [['📷 掃描新的出貨單 QR Code', 'primary', () => { go('load'); setTimeout(openQrImport, 200); }]].concat(
-    others.map(g => [{html:`<b class="vcode">${esc(vCodeOf(g.vendor) || g.vendor)}</b><small>${esc(g.date || '')}・${progText(gprog(g.name))}</small>`}, 'vbtn', () => { setTimeout(() => { setVendor(g.name); go('scan'); setLast('', `開始核對 ${labelOf(g.name)}`); }, 0); }]),
+  openSheet('plain vpick', '要掃描哪家廠商？', '<div class="muted">選已載入的廠商，或掃新的點交核對單 QR Code</div>',
+    [['📷 掃描新的核對單 QR Code', 'primary', () => { go('load'); setTimeout(openQrImport, 200); }]].concat(
+    others.map(g => [{html:`<b class="vcode">${esc(vCodeOf(g.vendor) || g.vendor)}</b><small>${esc(g.date || '')}・${progText(gprog(g.name))}</small>`}, 'vbtn', () => { setTimeout(() => { setVendor(g.name); go('scan'); setLast('', `開始核對 ${labelOf(g.name)}`); setTimeout(() => movedAlert(g.name), 300); }, 0); }]),
     [['取消', '', null]]));
 }
 /* ================= 1 工單 ================= */
@@ -3679,21 +3690,6 @@ function dbChanged(){
   if(curVendor){ scanStore[curVendor] = {boxes}; if(!vendorGroups(files).some(g => g.name === curVendor)) curVendor = ''; }
   loadVendor(); persist(); renderLoad();
 }
-$('fileInput').onchange = async e => {
-  const list = [...e.target.files]; e.target.value = '';
-  if(!list.length) return;
-  if(boxes.length && !confirm('已有刷讀紀錄，加入新檔案後會依新的工單重新比對，確定？')) return;
-  const bad = [];
-  for(const f of list){
-    const ps = await parseAnyFile(f).catch(e => [{name:f.name, src:f.name, records:[], error:e.message}]);
-    const ok = ps.filter(p => p.records.length);
-    if(!ok.length) bad.push(f.name + (ps[0] && ps[0].error ? '（' + ps[0].error + '）' : ''));
-    ok.forEach(x => x.loadedAt = todayStr());
-    files = files.filter(x => (x.src || x.name) !== f.name).concat(ok);
-  }
-  $('loadMsg').textContent = bad.length ? '沒有領料廠 RT2 的 Wafer 工單（已略過）：' + bad.join(', ') : '';
-  dbChanged();
-};
 
 /* ================= 2 掃描 ================= */
 const video = $('video'), cv = $('cv'), cam = $('cam');
@@ -3968,8 +3964,10 @@ function commitBox(lot, slots){
   // 與先前某顆完全相同（批號、刻號都一樣）：只是刷了兩次 → 只提醒、不記錄、不用按確認
   const rep = findRepeatBox(db, boxes, lot, slots);
   if(rep){ flashFrame('bad'); beep('warn'); setLast('warn', '⚠ ' + dupNotice(lot, slots, rep.b) + '，請直接刷下一顆'); renderScan(); return; }
-  const bx = {b:boxes.length + 1, lot, slots, qty:null, time:nowText()};
   const sup = findSuperseded(db, boxes, lot, slots);
+  // 跟已刷的顆刻號重疊（不是分片重刷）：多半是刷到出貨標籤（同批號多顆合一張）→ 這次不記錄，要求刷晶舟盒上的廠內標籤
+  if(!sup.length){ const ov = boxes.filter(b => !b.void && b.lot === lot && b.slots.some(x => slots.includes(x))); if(ov.length){ overlapAlert(lot, slots, ov); return; } }
+  const bx = {b:boxes.length + 1, lot, slots, qty:null, time:nowText(), ts:Date.now()};
   if(sup.length) voidBoxes(sup, bx.b, '重新分顆後重刷');
   const supTail = sup.length ? `（已取代第 ${sup.map(b => b.b).join('、')} 顆）` : '';
   boxes.push(bx);
@@ -3984,6 +3982,20 @@ function commitBox(lot, slots){
   }
   flashFrame('bad'); beep(row.bad.some(s => REMOVE.includes(s.status)) ? 'err' : 'warn');
   const al = boxAlert(bx, row);
+  // 不出的刻號是別家（或同廠商其他批）的工單：告訴使用者放到哪一家的台車，不用入庫
+  const rmSl = [...new Set(row.bad.filter(x => x.status === 'nolot' || x.status === 'noslot').map(x => x.slot))].sort(), own = rmSl.length ? ownersOf(lot, rmSl, curVendor) : [];
+  if(own.length){ const cc = o => o.code.split('　')[0];
+    if(row.ok === 0){   // 整盒都不出這家，但有刻號是別家的：整盒移到那家台車，到那家刷讀（多的刻號在那家分片）
+      const c0 = cc(own[0]), ownSl = own.flatMap(o => o.slots), rest = rmSl.filter(x => !ownSl.includes(x));
+      al.needPart = false; al.title = `⚠ 第 ${bx.b} 顆：放錯廠商的台車`;
+      al.body = al.body.replace(/<div class="pullhead">[^<]*<\/div>/, `<div class="pullhead">這顆不要點交給這家，整盒放到 ${esc(c0)} 的台車</div>`)
+        + `<div class="ownbox">${own.map(o => `📦 刻號 <b>${esc(compress(o.slots))}</b> 是 <b>${esc(o.code)}</b> 的工單`).join('<br>')}`
+        + (own.length > 1 || rest.length ? `<div style="margin-top:4px">到 <b>${esc(c0)}</b> 刷讀後會提示分片：${own.slice(1).map(o => `<b>${esc(compress(o.slots))}</b> 再放到 <b>${esc(cc(o))}</b> 台車`).concat(rest.length ? [`<b>${esc(compress(rest))}</b> 不出（入庫）`] : []).join('，')}</div>` : '') + '</div>';
+      al.button = `已放到 ${c0} 台車，繼續刷下一顆`;
+    } else {
+      al.body += `<div class="ownbox">${own.map(o => `📦 刻號 <b>${esc(compress(o.slots))}</b> 是 <b>${esc(o.code)}</b> 的工單 → 分出來後放到 <b>${esc(cc(o))}</b> 的台車`).join('<br>')}</div>`;
+      if(own.reduce((a, o) => a + o.slots.length, 0) === rmSl.length) al.needPart = false;
+    } }
   setLast(al.kind, `✖ 第 ${bx.b} 顆　${lot}　正確 ${row.ok} 片，問題 ${row.bad.length} 片`);
   const done = () => { if(summarize(db, boxes).complete && !completedShown){ completedShown = true; setTimeout(showComplete, 200); } };
   if(!al.needPart){ openSheet(al.kind, al.title, al.body, [[al.button, 'primary', done]]); return; }
@@ -3996,6 +4008,19 @@ function commitBox(lot, slots){
   const pb = $('sFoot').querySelector('.primary'); pb.disabled = true;
   $('mask').classList.add('partwait'); coolUntil = Date.now() + 500;
   sheetOnClose = () => { partWait = null; partCand = null; $('mask').classList.remove('partwait'); applyFrame(); };
+}
+/* 刻號重複：這次不記錄。新標籤是舊標籤的一部分（舊的刻號較多，可能是出貨標籤）→ 可以刪掉舊的、記錄這張 */
+function overlapAlert(lot, slots, ov){
+  flashFrame('bad'); beep('err'); renderScan();
+  const sub = ov.length === 1 && slots.every(x => ov[0].slots.includes(x)) && ov[0].slots.length > slots.length;
+  setLast('err', `✖ ${lot} 刻號重複，這次沒有記錄：請刷晶舟盒上的廠內標籤`);
+  openSheet('err', '⚠ 刻號重複：請刷晶舟盒上的廠內標籤', `<div class="pullhead">這次刷讀沒有記錄</div><div class="big">批號 ${esc(lot)}</div>
+    <div>這張標籤刻號 ${esc(compress(slots))}（${slots.length} 片），跟已刷的顆有相同刻號：</div>
+    ${ov.map(b => `<div class="cpick">第 ${b.b} 顆　刻號 ${esc(compress(b.slots))}（${b.slots.length} 片）</div>`).join('')}
+    <div style="margin-top:6px">同批號多顆的<b>出貨標籤只有一張</b>（刻號是總和），不要刷出貨標籤。請刷<b>每個晶舟盒上的廠內標籤</b>，一盒刷一次。</div>
+    ${sub ? `<div class="splitnote">第 ${ov[0].b} 顆的刻號比較多，可能就是出貨標籤：按「刪除第 ${ov[0].b} 顆」刪掉它，並記錄這張。</div>` : ''}`,
+    sub ? [[`刪除第 ${ov[0].b} 顆，記錄這張`, 'primary', () => { voidBoxes([ov[0]], null, '出貨標籤，刪除'); persist(); setTimeout(() => { lastKey = ''; commitBox(lot, slots); }, 0); }], ['這次不記錄，重刷', '', null]]
+        : [['知道了，重刷', 'primary', null]]);
 }
 /* 補刷料號的區塊：wait 等待讀取／ok 補刷讀到／auto 刷讀時順便讀到 */
 function partBoxHtml(bx, st){
@@ -4194,15 +4219,68 @@ async function qrLoop(){
   qrTimer = setTimeout(qrLoop, 150);
 }
 $('qrImpBtn').onclick = () => openQrImport();
-$('fileBtn').onclick = () => $('fileInput').click();
 $('qrClose').onclick = () => {
   const s = qrCol.status();
   if(!s){ closeQrImport(); return; }
   // 多張只掃了一部分：工單還沒載入，提醒不要漏掃
-  openSheet('warn', `⚠ 只掃了 ${s.got} / ${s.n} 張`, `<div>出貨單上的 QR Code 共有 <b>${s.n}</b> 張，還差 <b class="big">${s.n - s.got}</b> 張沒掃，<b>工單還沒有載入</b>。</div><div class="muted" style="margin-top:6px">請把剩下的 QR Code 也對準掃描；全部掃完才會載入。</div>`,
+  openSheet('warn', `⚠ 只掃了 ${s.got} / ${s.n} 張`, `<div>核對單上的 QR Code 共有 <b>${s.n}</b> 張，還差 <b class="big">${s.n - s.got}</b> 張沒掃，<b>工單還沒有載入</b>。</div><div class="muted" style="margin-top:6px">請把剩下的 QR Code 也對準掃描；全部掃完才會載入。</div>`,
     [['繼續掃描', 'primary', null], ['放棄（之後要重掃全部）', '', () => { closeQrImport(); }]]);
 };
+/* ---------- 舊工單提醒：刷核對單 QR 時記下日期，不是今天載入的工單，問要不要清除 ---------- */
+function oldGroups(){ const t = todayStr(); return vendorGroups(files).filter(g => vFiles(files, g.name).some(f => f.loadedAt && f.loadedAt < t && f.keepDay !== t)); }
+function askOld(then){
+  const old = oldGroups(); if(!old.length){ if(then) then(); return; }
+  const days = [...new Set(old.flatMap(g => vFiles(files, g.name).map(f => f.loadedAt)))].sort().join('、');
+  openSheet('warn vpick', '手機上有舊的工單資料', `<div>以下工單是 <b>${esc(days)}</b> 刷核對單載入的，不是今天：</div>
+    ${old.map(g => { const st = retStatus(g.name); return `<div class="cpick"><b>${esc(codeLabel(g.name))}</b>　${progText(gprog(g.name))}${st && !st.ok ? '　<b class="r">⚠ 還沒回傳電腦</b>' : ''}</div>`; }).join('')}
+    <div class="muted" style="margin-top:6px">已經回傳完成的請清除，避免跟今天的工單混在一起；還沒做完的才保留。</div>`,
+    [['清除舊工單資料', 'primary', () => { const ks = new Set(old.map(g => g.name)); files = files.filter(f => !ks.has(gKey(f))); ks.forEach(k => delete scanStore[k]); if(ks.has(curVendor)){ curVendor = ''; boxes = []; } dbChanged(); if(then) setTimeout(then, 0); }],
+     ['保留', '', () => { const t = todayStr(); old.forEach(g => vFiles(files, g.name).forEach(f => f.keepDay = t)); persist(); if(then) setTimeout(then, 0); }]]);
+}
+/* ---------- 其他已載入的廠商（含同廠商的其他批）有這幾片 Wafer 的有效工單 → [{key, code, slots}] ---------- */
+const slotSetOf = r => new Set(r.wafers.flatMap(w => splitSlots(w.slots).map(x => parseInt(x, 10)).filter(n => !isNaN(n)).map(pad2)));
+function ownersOf(lot, slots, self){
+  const by = new Map(); lot = String(lot).toUpperCase();
+  vendorGroups(files).forEach(g => { if(g.name === self) return; vFiles(files, g.name).forEach(f => f.records.forEach(r => {
+    if(r.cancel || String(r.lot).toUpperCase() !== lot) return; const rs = slotSetOf(r);
+    slots.forEach(x => { if(rs.has(x)){ if(!by.has(g.name)) by.set(g.name, new Set()); by.get(g.name).add(x); } }); })); });
+  const out = [...by].map(([key, ss]) => ({key, code:codeLabel(key), slots:[...ss].sort()}));
+  // 手機還沒載入的廠商：用最新一張核對單 QR 帶的「當天各廠商批號＋刻號」判斷
+  const got = new Set(out.flatMap(o => o.slots)), rest = slots.filter(x => !got.has(x));
+  if(rest.length){
+    const snap = dayIdxSnap(), sf = vFiles(files, self)[0], selfCode = sf ? (sf.vcode || vCodeOf(sf.vendor)) : '', selfSd = sf ? sf.printDate || '' : '';
+    const by2 = new Map();
+    snap.forEach(x => { if(x.lot !== lot || (x.code === selfCode && x.sd === selfSd)) return; const k = x.code + '　' + x.sd;
+      if(by.has(k)) return; x.slots.forEach(s => { if(rest.includes(s)){ if(!by2.has(k)) by2.set(k, new Set()); by2.get(k).add(s); } }); });
+    by2.forEach((ss, k) => out.push({key:null, code:k, slots:[...ss].sort(), idx:true}));
+  }
+  return out;
+}
+/* 最新一張核對單 QR 的當天索引（別家）＋那張單自己的工單 */
+function dayIdxSnap(){
+  const fs = files.filter(f => f.idx && f.idx.length).sort((a, b) => String(b.qrTime || '').localeCompare(String(a.qrTime || '')));
+  if(!fs.length) return [];
+  const f = fs[0], own = f.records.filter(r => !r.cancel).map(r => ({code:f.vcode || vCodeOf(f.vendor), sd:f.printDate || '', lot:String(r.lot).toUpperCase(), slots:[...slotSetOf(r)]}));
+  return f.idx.map(x => ({...x, lot:String(x.lot).toUpperCase()})).concat(own);
+}
+/* 載入（或切到）某家廠商時：它的工單有 Wafer 在別家刷讀時被判「不出」→ 提醒在整顆不出／分片台車上 */
+function movedAlert(key){
+  const need = new Map();
+  vFiles(files, key).forEach(f => f.records.forEach(r => { if(r.cancel) return; const L = String(r.lot).toUpperCase(); if(!need.has(L)) need.set(L, new Set()); slotSetOf(r).forEach(x => need.get(L).add(x)); }));
+  const hits = [];
+  vendorGroups(files).forEach(g => { if(g.name === key) return; const bx = g.name === curVendor ? boxes : (scanStore[g.name] || {}).boxes; if(!bx || !activeBoxes(bx).length) return;
+    const sm = summarize(buildDb(vFiles(files, g.name)), bx);
+    sm.boxRows.forEach(r => { if(r.void) return; const out = r.bad.filter(x => (x.status === 'nolot' || x.status === 'noslot') && need.has(x.lot) && need.get(x.lot).has(x.slot)).map(x => x.slot);
+      if(out.length) hits.push({from:g.name, lot:r.lot, slots:[...new Set(out)].sort(), whole:r.ok === 0, b:r.b}); }); });
+  if(!hits.length) return false;
+  beep('err');
+  openSheet('err', '📦 有 Wafer 在別家的台車上', `<div>這家（<b>${esc(codeLabel(key))}</b>）的工單有以下 Wafer，之前刷別家時被判「不出」：</div>
+    ${hits.map(h => `<div class="cpick"><b>${esc(h.lot)}</b>　刻號 <b class="r">${esc(compress(h.slots))}</b><br>刷 ${esc(codeLabel(h.from))} 第 ${h.b} 顆時判${h.whole ? '不出 → 在<b>整顆不出台車</b>或<b>這家的台車</b>上' : '分片不出 → <b>在分片台車上</b>'}</div>`).join('')}
+    <div style="margin-top:6px">請在這家台車找到那盒，刷讀它的晶舟盒廠內標籤；刻號比這家多的話，會提示分片。</div>`, [['知道了', 'primary', null]]);
+  return true;
+}
 function importListQr(r){
+  if(oldGroups().length) return askOld(() => importListQr(r));
   const f = listFromQr(r.header, r.lines), key = gKey(f), label = codeLabel(key);
   const done = clear => {
     if(clear){ delete scanStore[key]; if(curVendor === key){ boxes = []; completedShown = false; } }
@@ -4215,7 +4293,7 @@ function importListQr(r){
     files = files.filter(x => gKey(x) !== key).concat([f]);
     dbChanged(); setVendor(key); lastKey = ''; hold = null;
     go('scan'); setLast('ok', `✔ 已載入 ${label}（${f.records.length} 筆，清單時間 ${f.qrTime}），可以開始刷讀`);
-    if(!clear) setTimeout(cancelPickAlert, 300);
+    setTimeout(() => { if(clear || !cancelPickAlert()) movedAlert(key); }, 300);
   };
   const exists = vendorGroups(files).some(g => g.name === key);
   if(!exists) return done(false);
@@ -4230,7 +4308,7 @@ function importListQr(r){
 function cancelPickAlert(){
   const sm = summarize(db, boxes);
   const rows = sm.boxRows.filter(r => !r.void && r.bad.some(x => x.status === 'cancelled'));
-  if(!rows.length) return;
+  if(!rows.length) return false;
   const sl = r => [...new Set(r.bad.filter(x => x.status === 'cancelled').map(x => x.slot))].sort();
   const wos = r => [...new Set(r.bad.filter(x => x.status === 'cancelled').flatMap(x => String(x.wo).split(' / ')))].join('、');
   beep('err');
@@ -4239,6 +4317,7 @@ function cancelPickAlert(){
       取出刻號 <b class="r">${esc(compress(sl(r)))}（${sl(r).length} 片）</b>　${esc(wos(r))}<br>
       ${r.ok ? '<span class="cpk sp">分片：重新列印標籤，重刷要出的那張</span>' : '<span class="cpk out">整張取出，不交付</span>'}</div>`).join('')}`,
     [['已取出，繼續刷讀', 'primary', null]]);
+  return true;
 }
 /* ---------- 刷讀人員工號：輸入一次後記在瀏覽器，回傳資料時一併帶上 ---------- */
 const EMP_KEY = 'wo_check_m_emp';
@@ -4380,18 +4459,20 @@ if(boxes.length){ go('scan'); setLast('', `已還原上次的核對進度（已�
   const old = files.filter(f => f.loadedAt < today); if(!old.length) return;
   const keys = [...new Set(old.map(gKey))], days = [...new Set(old.map(f => f.loadedAt))].sort();
   const notRet = keys.filter(k => { const st = retStatus(k); return st && !st.ok; });
+  const clearOld = () => { const rs = retLoad(); keys.forEach(k => { delete scanStore[k]; delete rs[k]; }); retSave(rs);
+    files = files.filter(f => f.loadedAt >= today); if(keys.includes(curVendor)){ curVendor = ''; boxes = []; }
+    dbChanged(); go('load'); };
   setTimeout(() => {
     if(notRet.length) openSheet('warn', '前一天的刷讀資料還沒回傳', `<div>手機上還有 ${esc(days.join('、'))} 的工單，其中 <b>${notRet.length}</b> 家刷讀資料<b>尚未回傳電腦</b>：</div>
       <div class="big" style="margin:6px 0">${notRet.map(k => esc(codeLabel(k))).join('、')}</div><div>請先回傳給電腦，之後再開啟時會詢問是否清除。</div>`,
-      [['📤 回傳到電腦', 'primary', () => { setTimeout(showReturnQr, 0); }], ['稍後', '', null]]);
+      [['📤 回傳到電腦', 'primary', () => { setTimeout(showReturnQr, 0); }], ['稍後', '', null], ['不回傳，直接清除', 'danger', () => { if(!confirm('還沒回傳的刷讀資料會一起清除，確定？')) return false; clearOld(); }]]);
     else openSheet('plain', '要清除前一天的資料嗎？', `<div>手機上還有 ${esc(days.join('、'))} 的工單（${keys.length} 家），刷讀資料都已回傳電腦。</div>
       <div style="margin-top:6px">清除後再掃今天的點交清單 QR Code，避免新舊工單混在一起。</div>`,
-      [['清除前一天的資料', 'primary', () => {
-         const rs = retLoad(); keys.forEach(k => { delete scanStore[k]; delete rs[k]; }); retSave(rs);
-         files = files.filter(f => f.loadedAt >= today); if(keys.includes(curVendor)){ curVendor = ''; boxes = []; }
-         dbChanged(); go('load'); }], ['保留', '', null]]);
+      [['清除前一天的資料', 'primary', () => clearOld()], ['保留', '', null]]);
   }, 400);
 })();
+// 自動測試用
+window.__t = {setVendor:c => { const g = vendorGroups(files).find(x => (vCodeOf(x.vendor) || '') === c); if(g) setVendor(g.name); }, importListQr:r => importListQr(r), commitBox:(l, sl) => { lastKey = ''; commitBox(l, sl); }, closeSheet:() => closeSheet(), boxes:() => boxes.filter(b => !b.void).map(b => b.lot + ':' + b.slots.length), nFiles:() => files.length, setLoaded:d => { files.forEach(f => f.loadedAt = d); persist(); }};
 })();
 </script>
 </body>
