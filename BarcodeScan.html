@@ -272,7 +272,7 @@ header .ver{font-size:11px;color:var(--sub);margin-left:6px}
   <header>
     <div style="display:flex;align-items:center">
       <div class="modeSeg"><button id="mIC">IC</button><button id="mWF">WAFER</button><button id="mIN">入庫</button></div>
-      <span class="ver">v4.13.6</span>
+      <span class="ver">v4.14</span>
     </div>
     <div class="tot"><div><b class="num" id="tCnt">0</b><span id="tCntL">筆</span></div><div><b class="num" id="tQty">0</b><span id="tQtyL">總數量</span></div></div>
   </header>
@@ -382,7 +382,7 @@ header .ver{font-size:11px;color:var(--sub);margin-left:6px}
         <select id="optCam"><option value="">自動(後鏡頭)</option></select></label>
     </div>
     <div class="note" id="camMsg">相機實際解析度:啟動相機後顯示</div>
-    <div class="note">手機條碼掃描 版本 v4.13.6(電腦端「手機資料接收」要用 v4.13 以上)</div>
+    <div class="note">手機條碼掃描 版本 v4.14(電腦端「手機資料接收」要用 v4.14)</div>
     <div class="note" id="offMsg">離線開啟:檢查中…</div>
     <div class="note">資料只存在這支手機的瀏覽器裡,不會上傳。清除瀏覽器資料會一併清掉,請記得先匯出。</div>
   </div></section>
@@ -3021,7 +3021,7 @@ function ask(o,cb){
   askCb=cb; askNoIn=!!o.noInput; $('askVal').classList.toggle('hide',askNoIn); $('askTitle').textContent=o.title; $('askDesc').innerHTML=o.desc||''; $('askVal').value=o.value||''; $('askVal').placeholder=o.placeholder||'';
   $('askVal').setAttribute('inputmode',o.numeric?'numeric':'text'); $('askErr').textContent='';
   $('askOk').textContent=o.ok||'確定'; $('askCancel').textContent=o.cancel||'取消';
-  $('askAlt').classList.toggle('hide',!o.alt); $('askAlt').textContent=o.alt||'';
+  $('askAlt').classList.toggle('hide',!o.alt); $('askAlt').textContent=o.alt||''; $('askCancel').classList.toggle('hide',!!o.noCancel);
   $('ask').classList.add('on'); if(!askNoIn) setTimeout(function(){ $('askVal').focus(); },60);
 }
 function askEnd(how){
@@ -3421,7 +3421,25 @@ function wfCount(s){ return String(s||'').split('/').filter(function(x){return x
 function wMissing(){ return SLOTS.filter(function(s){return wcur.v[s[0]]===null && !(isIN() && s[0]==='qty');}).map(function(s){return s[0];}); }
 function wLabel(k){ if(k==='qty' && isIN()) return 'QTY'; if(k==='loc') return '儲位'; for(var i=0;i<SLOTS.length;i++) if(SLOTS[i][0]===k) return SLOTS[i][1]; return k; }
 function wAny(){ return SLOTS.some(function(s){return wcur.v[s[0]]!==null;}); }
+/* 批號編碼規則(2026-12-19,依 SAP R55WF/WF 分析):5 碼;第 1 碼年(0~9=2000~2009、A=2010…Q=2026)、第 2 碼月(1~9、A~C)、第 3~5 碼當月流水號(第 5 碼一定是數字)。只擋「一定錯」的;RT2 舊批號 KE017 例外放行 */
+var LOT_EXCEPT = { KE017: 1 };
+function lotErr(t) {
+  t = String(t == null ? "" : t).replace(/^\s+|\s+$/g, "").toUpperCase();
+  if (LOT_EXCEPT[t]) return "";
+  if (!/^[A-Z0-9]{5}$/.test(t)) return "批號要 5 碼英文數字";
+  if (!/[A-Z]/.test(t) || !/\d/.test(t)) return "批號要英文和數字混合";
+  var m = "123456789ABC".indexOf(t.charAt(1)) + 1;
+  if (!m) return "第 2 碼是月份(1~9、A~C),不會是「" + t.charAt(1) + "」";
+  if (!/\d/.test(t.charAt(4))) return "第 5 碼一定是數字,不會是「" + t.charAt(4) + "」";
+  var c = t.charAt(0), y = /\d/.test(c) ? 2000 + (+c) : 2010 + c.charCodeAt(0) - 65, d = new Date();
+  if (y * 12 + m > d.getFullYear() * 12 + d.getMonth() + 1) return "批號年月 " + y + "-" + (m < 10 ? "0" : "") + m + " 比今天晚";
+  return "";
+}
+function lotLike(t) { t = String(t == null ? "" : t).replace(/^\s+|\s+$/g, "").toUpperCase(); return /^[A-Z0-9]{5}$/.test(t) && /[A-Z]/.test(t) && /\d/.test(t); }
 function hasCP(t){ return /_CP$/.test(t); }
+/* 520W/KGD 標籤 STOCK NO 有前綴時(例 L031-RL6900B,ITEM NO 是 RL6900B):回傳去掉前綴的料號,否則 null */
+function wPrefixed(t){ var m=/^[A-Z]\d{3}-(.{4,})$/.exec(String(t).trim().toUpperCase()); return m?m[1]:null; }
+function wForce(k,text){ if(wcur.v[k]===text && wcur.src[k]==='scan') return false; wcur.v[k]=text; wcur.src[k]='scan'; wConf[k]=0; return true; }
 /* 一維條碼的內容屬於哪一格。回傳 {k:'qty'|'lot'|'part'|'', t:整理後的內容, why:不收的原因} */
 function wClass(text,type){
   var t=String(text).trim().toUpperCase();
@@ -3431,7 +3449,10 @@ function wClass(text,type){
     return {k:'',t:t,why:'純數字但不在 1~25,不像 '+type+' 的 QTY'};
   }
   /* LOT NO:五碼,而且一定英文和數字混搭 */
-  if(/^[A-Z0-9]{5}$/.test(t)) return (/[A-Z]/.test(t)&&/\d/.test(t))?{k:'lot',t:t}:{k:'',t:t,why:'五碼但不是英文數字混搭,不像 LOT NO'};
+  if(/^[A-Z0-9]{5}$/.test(t)){
+    if(!(/[A-Z]/.test(t)&&/\d/.test(t))) return {k:'',t:t,why:'五碼但不是英文數字混搭,不像 LOT NO'};
+    var le=lotErr(t); return le?{k:'badlot',t:t,why:le}:{k:'lot',t:t};   /* 像批號但不合編碼規則 = 讀歪的批號 */
+  }
   if(t.length>5){
     if(type!=='WF' && hasCP(t)) return {k:'',t:t,why:'結尾帶 _CP,看起來是 WF 標籤,請確認種類'};
     return {k:'part',t:t};
@@ -3501,8 +3522,19 @@ function wSet(k,text,src){
 }
 var odd={t:'',n:0};
 /* dets: 這一格畫面讀到的全部條碼 [{text, two(是否二維)}];順序與位置都不重要 */
+var badLot={since:0,last:0}, lotHold=false;
+function badLotGate(okLot,bad,now){
+  if(okLot||!bad.length){ if(okLot) badLot.since=0; return false; }
+  if(!badLot.since || now-badLot.last>1500) badLot.since=now;
+  badLot.last=now;
+  if(now-badLot.since<1000) return true;
+  badLot.since=0; lotHold=true; beep(false);
+  var u=bad[0];
+  ask({title:'批號讀錯:'+u.t,desc:esc(u.why)+'。<br>這筆沒有記錄。對準同一張標籤後按「再刷一次」。',ok:'再刷一次',noInput:true,noCancel:true},function(){ lotHold=false; badLot.since=0; });
+  return true;
+}
 function wFrame(dets){
-  if(wcur.done) return;
+  if(wcur.done || lotHold) return;                               /* 批號讀錯的提醒開著時,任何條碼都不記錄 */
   if(isIN() && (inGate || locPicking) && !photoShot) return;     /* 等使用者按「下一張」才讀 */
   if(isIN() && wcur.stage==='loc'){ locFrame(dets); return; }
   var changed=false, type=wcur.type;
@@ -3520,11 +3552,26 @@ function wFrame(dets){
     var same=dets.every(function(d){ if(d.two) return wfNorm(d.text)===L.wf; var c=wClass(d.text,type); return c.k==='qty'?c.t===L.qty:c.k==='lot'?c.t===L.lot:c.k==='part'?(c.t===L.stock||c.t===L.item):true; });
     if(same){ wSay('這還是上一張標籤,請移到下一張。'); renderW(); return; }
   }
+  /* 批號防呆(分層判定):有合法批號就用它、讀歪的忽略;只有讀歪的先再試 1 秒;1 秒後還是讀歪才暫停提醒 */
+  var okLot=wcur.v.lot!==null, bad=[];
+  dets.forEach(function(d){ if(d.two) return; var c=wClass(d.text,type); if(c.k==='lot') okLot=true; else if(c.k==='badlot') bad.push(c); });
+  if(badLotGate(okLot,bad,Date.now())){ renderW(); return; }
+  dets.sort(function(a,b){ return (wPrefixed(b.text)?1:0)-(wPrefixed(a.text)?1:0); });
   dets.forEach(function(d){
     if(d.two){ changed=wSet('wf',wfNorm(d.text),'scan')||changed; return; }
     var c=wClass(d.text,type);
     if(c.k==='qty' && isIN()){ /* 入庫的 Qty 由 WF ID 換算,QTY 條碼不用 */ }
     else if(c.k==='qty'||c.k==='lot'){ changed=wSet(c.k,c.t,'scan')||changed; }
+    else if(c.k==='part' && type!=='WF' && wPrefixed(c.t)){
+      /* STOCK NO 有前綴(例 L031-RL6900B):填 STOCK NO;ITEM NO 等讀到另一條短的料號 */
+      var core=wPrefixed(c.t);
+      changed=wForce('stock',c.t)||changed;
+      if(wcur.v.item===core) changed=wForce('item',core)||changed;
+      else if(wcur.v.item!==null && wcur.src.item==='copy'){ wcur.v.item=null; changed=true; }
+    }
+    else if(c.k==='part' && type!=='WF' && wcur.v.stock!==null && wPrefixed(wcur.v.stock)===c.t){
+      changed=wForce('item',c.t)||changed;                 /* 短的那條 = ITEM NO */
+    }
     else if(c.k==='part'){
       var p=wPair(c.t,type), other=p.read==='stock'?'item':'stock';
       changed=wSet(p.read,p[p.read],'scan')||changed;
@@ -3554,7 +3601,7 @@ function isLocShape(t){ return !isRL(t) && (cfg.locShapes||[]).indexOf(locShape(
 function learnLoc(t){ var sh=locShape(t), a=cfg.locShapes||[]; if(a.indexOf(sh)<0){ a.unshift(sh); cfg.locShapes=a.slice(0,20); } }
 /* 氮氣櫃的儲位條碼是 NC- 開頭 */
 function isGC(t){ return /^NC-/i.test(String(t).trim()); }
-function labelLike(t){ var c=wClass(t,wcur.type); return c.k==='lot'||c.k==='qty'||isRL(t)||/_CP$/i.test(t)||/[;,?]/.test(t); }
+function labelLike(t){ var c=wClass(t,wcur.type); return c.k==='lot'||c.k==='badlot'||c.k==='qty'||isRL(t)||/_CP$/i.test(t)||/[;,?]/.test(t); }
 function locFrame(dets){
   var v=wcur.v, now=Date.now(), gc=cfg.locMode==='gc';
   if(!locC) locC={m:{},t0:0,other:0};
@@ -3685,7 +3732,9 @@ $('wRows').addEventListener('click',function(e){
   ask({title:wLabel(k),desc:cur!==null?'目前內容如下。可以直接修改,或清除後重新讀取。':'讀不到的話可以直接輸入。',value:cur||'',numeric:k==='qty',ok:'儲存',alt:cur!==null?'清除重讀':''},
     function(how,val){
       if(how==='ok'){
-        val=(k==='wf')?wfNorm(val):val.toUpperCase(); wcur.v[k]=val; wcur.src[k]='manual';
+        val=(k==='wf')?wfNorm(val):val.toUpperCase();
+        if(k==='lot' && lotErr(val)){ toast('批號 '+val+' 不對:'+lotErr(val)+',請重新輸入','warn'); beep(false); return; }
+        wcur.v[k]=val; wcur.src[k]='manual';
         /* 手動填了料號,另一格還空著就一起補 */
         if((k==='stock'||k==='item') && wcur.v[o]===null){
           wcur.v[o]=wcur.type!=='WF'?val:(k==='stock'?val.replace(/_CP$/,''):(hasCP(val)?val:val+'_CP')); wcur.src[o]='copy';
@@ -4211,7 +4260,7 @@ function qrPayload(){
   else if(isWF()){ type='WF'; wafers.forEach(function(w){ rows.push([w.type||'WF',w.stock,w.item,w.lot,w.qty,w.wf]); }); }
   else { type='IC'; tidy().rows.forEach(function(r){ rows.push([r.part,r.lot,r.qty]); }); }
   /* 第一行最後一欄是手機版本,電腦端用來提醒兩邊版本不同 */
-  return {type:type,n:rows.length,text:['SCN1',type,rows.length,stamp(),'v4.13.6'].join('\t')+'\n'+rows.map(function(r){ return r.map(clean).join('\t'); }).join('\n')};
+  return {type:type,n:rows.length,text:['SCN1',type,rows.length,stamp(),'v4.14'].join('\t')+'\n'+rows.map(function(r){ return r.map(clean).join('\t'); }).join('\n')};
 }
 function deflateRaw(bytes){
   try{
