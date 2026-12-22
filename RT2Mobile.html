@@ -376,7 +376,18 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
 #askDesc .mvd span{color:#5b6b7c}#askDesc .mvd b{font-size:18px;word-break:break-all}#askDesc .mvd b.big{font-size:26px;font-family:Consolas,monospace}
 
 /* RT2 盤點 */
-.cRow{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.cRow{display:flex;gap:6px;margin-top:8px}   /* 使用者 2026-12-22:這格多筆／下一格／空格靠左,手動在最右,中間隔開 */
+.cRow>button{flex:0 1 22%;min-width:0}
+.cRow .ib{flex:0 0 56px;margin-left:auto;height:46px;padding:2px 0;border-radius:12px;font-size:12px;gap:1px}
+.cRow .ib svg{width:18px;height:18px}
+.inRow #btnPause{margin-left:14%}   /* 使用者 2026-12-22:上排暫停／刷讀／改儲位靠右 */
+.inRow #btnAlt{flex:0.67 1 0}   /* 改儲位縮 1/3,給刷讀標籤 */
+.inRow #btnMain{flex:1.93 1 0}
+.cRow #btnManual{flex:0 0 64px;min-height:46px;height:46px;border-radius:12px}
+#cMode{flex:0 0 auto;margin:0 auto 0 8px;min-height:44px;padding:0 14px;border-radius:12px;border:2px solid #0f6b55;background:transparent;color:#0f6b55;font-size:16px;font-weight:700}   /* 模式切換放在 RT2 盤點旁邊(使用者 2026-12-22) */
+#cMode::after{content:' ⇄';font-weight:400}
+#cMode.rack{background:#e0a800;color:#3a2a00;border-color:#e0a800}
+@media (prefers-color-scheme: dark){ #cMode{color:#7fd6bd;border-color:#2f8c73} #cMode.rack{color:#3a2a00} }
 .mList{margin-top:8px;border:2px solid #e0a800;border-radius:12px;background:var(--card);overflow:hidden}
 .mList .mh{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#fff1c2;color:#7a5600;font-weight:700}
 .mList .mh b{flex:1;font-size:15px}
@@ -401,7 +412,7 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
 <body>
 <div id="app">
   <header class="mh">
-    <div class="mseg" id="mseg"><button data-m="cnt" type="button" class="on">RT2 盤點</button></div>
+    <div class="mseg" id="mseg"><button data-m="cnt" type="button" class="on">RT2 盤點</button></div><button type="button" id="cMode">移動櫃</button>
     <div class="tot"><b class="num" id="hCnt">0</b><span id="hCntL">筆</span></div>
     <span class="hide" id="hDev"></span><button class="hide" id="btnSet" type="button"></button>
   </header>
@@ -3414,7 +3425,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.1.1（2026-12-21）';
+var VER='v1.2.1（2026-12-22）';
 /* ---- RT2 儲位與批號規則（和電腦端 RT2 盤點工具相同） ---- */
 var RT2L=(function(){
   var RACKS=[]; for(var i=1;i<=10;i++) RACKS.push([i,'NC',(i-1)*110+1,i*110]);
@@ -3453,7 +3464,7 @@ var $=function(id){ return document.getElementById(id); };
 var KEY='rt2mobile.v1';
 /* 入庫事由預設三項(v1.6.2) */
 var IN_REASONS=['新購WAFER','調撥','PCD取消','帳務調整'];
-var cfg={ls:null,beep:true,vib:true,wake:true,res:'hi',cam:'',wframe:'W',dev:'',seq:0,mode:'inner',sub:'in',inReason:'新購WAFER',reasons:[],lastLoc:'',locPre:'NC-,GC-,W,U11,106-,2F-',active:'',rcvSent:{}};
+var cfg={ls:null,rk:'cab',beep:true,vib:true,wake:true,res:'hi',cam:'',wframe:'W',dev:'',seq:0,mode:'inner',sub:'in',inReason:'新購WAFER',reasons:[],lastLoc:'',locPre:'NC-,GC-,W,U11,106-,2F-',active:'',rcvSent:{}};
 var D={inRecs:[],orders:[],mvRecs:[],cntRecs:[]}, noStore=false;
 function load(){
   try{
@@ -3973,17 +3984,30 @@ function sessAdd(lot,wf,src){
   renderScan();
 }
 /* RT2 盤點：設定儲位、門外儲位核對、這格多筆、下一格、空格、改回上一格 */
+/* 移動櫃／固定架模式(使用者 2026-12-22):固定架不顯示 這格多筆／下一格／空格,換格直接刷儲位條碼;一格一筆/多筆照儲位設定 */
+function isRack(){ return cfg.rk==='rack'; }
+function renderMode(){ var b=$('cMode'); if(!b) return; b.textContent=isRack()?'固定架':'移動櫃'; b.classList.toggle('rack',isRack()); }
+function setRack(on){ cfg.rk=on?'rack':'cab'; save(); renderMode(); renderScan(); }
+function locVd(){ var S=LS.cnt; return S.multi?(isRack()?'一格多筆:這格刷完,刷下一格的儲位條碼':'一格多筆:刷完檢查下方清單,按「完成，刷下一格」'):'一格一筆:刷完一張自動換下一格;空的格子按「空格」'; }
+/* 刷到的儲位和模式不合 → 問要不要切換(GC-0640 以後、GC-000A~D 不問) */
+function modeCheck(loc){
+  var want=!RT2L.defMulti(loc)?'cab':/^(W|106-|U11|[0-9]F-)/.test(loc)?'rack':''; if(!want || (want==='rack')===isRack()) return;
+  var to=want==='rack'?'固定架':'移動櫃';
+  ask({title:loc+' 是'+to+'的儲位',desc:'目前是「'+(isRack()?'固定架':'移動櫃')+'」模式。要切換到「'+to+'」嗎?',ok:'切換到'+to,cancel:'不用'},function(how){ if(how==='ok'){ setRack(want==='rack'); setVd('ok','已切換到'+to+' · '+LS.cnt.loc,locVd()); renderScan(); } });
+}
+$('cMode').onclick=function(){ setRack(!isRack()); setVd('ok','切換到'+(isRack()?'固定架':'移動櫃'),isRack()?'不顯示 這格多筆／下一格／空格;換格直接刷儲位條碼':'顯示 這格多筆／下一格／空格'); renderScan(); };
+if($('btnManual') && $('cntBtns')) $('cntBtns').appendChild($('btnManual'));   /* 手動 移到下排最右 */
 function cntSetLoc(loc,why){
   var S=LS.cnt; S.loc=up(loc); S.wait=false; S.multi=RT2L.defMulti(S.loc); save(); cur={lot:null,wf:null,t:0}; pauseRead();
-  setVd('ok','儲位 '+S.loc,S.multi?'一格多筆:刷完檢查下方清單,按「完成，刷下一格」':'一格一筆:刷完一張自動換下一格;空的格子按「空格」'); beep('part'); flash(); renderScan();
+  setVd('ok','儲位 '+S.loc,locVd()); beep('part'); flash(); renderScan(); modeCheck(S.loc);
 }
 function cntDoorLoc(loc){
   var S=LS.cnt; loc=up(loc); pauseRead();
   if(loc===S.loc){ setVd('ok','儲位核對正確 · '+loc,'接著刷這一格的標籤'); beep('ok'); renderScan(); return; }
   var was=S.loc, same=RT2L.area(was) && RT2L.area(was)===RT2L.area(loc); S.loc=loc; S.multi=RT2L.defMulti(loc); save(); cur={lot:null,wf:null,t:0};
-  if(same){ setVd('warn','儲位改成刷到的 '+loc,'程式算到的是 '+was+':中間可能漏了一格(忘了按空格)或多算一格,請確認'); beep('bad'); }
-  else { setVd('ok','儲位 '+loc,S.multi?'一格多筆:刷完檢查下方清單,按「完成，刷下一格」':'一格一筆:刷完一張自動換下一格;空的格子按「空格」'); beep('part'); }
-  renderScan();
+  if(same && !isRack()){ setVd('warn','儲位改成刷到的 '+loc,'程式算到的是 '+was+':中間可能漏了一格(忘了按空格)或多算一格,請確認'); beep('bad'); }
+  else { setVd('ok','儲位 '+loc,locVd()); beep('part'); }
+  renderScan(); modeCheck(loc);
 }
 function cntBtn(k){
   var S=LS.cnt;
@@ -4017,7 +4041,7 @@ function renderMList(){
   var S=LS.cnt, el=$('mList'), on=mode==='cnt' && !S.wait && !!S.multi;
   el.classList.toggle('hide',!on); if(!on) return;
   var rs=recsOf('cnt').filter(function(x){ return x.l===S.loc && !x.e; }).slice().reverse(), nx=RT2L.step(S.loc,1);
-  el.innerHTML='<div class="mh"><b>'+esc(S.loc)+' · 已刷 '+rs.length+' 張</b><button type="button" id="mDone">'+(nx?'完成，刷下一格 '+esc(nx):RT2L.rowEnd(S.loc)?'完成，這排到底':'完成，刷下一格')+'</button></div>'+
+  el.innerHTML='<div class="mh"><b>'+esc(S.loc)+' · 已刷 '+rs.length+' 張</b><button type="button" id="mDone"'+(isRack()?' class="hide"':'')+'>'+(nx?'完成，刷下一格 '+esc(nx):RT2L.rowEnd(S.loc)?'完成，這排到底':'完成，刷下一格')+'</button></div>'+
     (rs.length?rs.map(function(r,i){ return '<div class="mr"><span class="n">'+(rs.length-i)+'</span><span class="t"><b>'+esc(r.b)+'</b> '+esc(wfShow(r.wf))+'<small>'+esc(String(r.t).slice(11,16))+'</small></span><button type="button" data-mdel="'+esc(r.id)+'" class="'+(mArm===r.id?'arm':'')+'">'+(mArm===r.id?'再按一次刪除':'刪除')+'</button></div>'; }).join(''):'<div class="em">還沒刷到標籤</div>');
 }
 $('mList').addEventListener('click',function(e){
@@ -4174,7 +4198,7 @@ function renderScan(){
     t=S.wait?'① '+(mode==='mv'?'新儲位':'儲位'):'② 標籤';
     sub=(S.wait?'':'這格 '+here+' 批 · ')+(reading?(S.wait?'讀取儲位中…':'讀取中…'):(S.wait?'對準儲位條碼後按下一步':(running?'對準後按下一步':'按「開始」啟動相機')));
     if(S.wait) setBtn('btnAlt','','hide'); else setBtn('btnAlt','改儲位','');
-    if(mode==='cnt'){ renderMList(); $('panel').classList.toggle('multi',!S.wait && !!S.multi); $('cntBtns').classList.toggle('hide',S.wait); $('cMulti').classList.toggle('on',!!S.multi); if(!S.wait) sub=(S.multi?'一格多筆 · 刷完檢查下方清單,按「完成，刷下一格」 · ':'一格一筆 · ')+sub.replace(/^這格 \d+ 批 · /,''); }
+    if(mode==='cnt'){ renderMList(); $('panel').classList.toggle('multi',!S.wait && !!S.multi); ['cMulti','cNext','cEmpty'].forEach(function(id){ $(id).classList.toggle('hide',S.wait||isRack()); }); renderMode(); $('cMulti').classList.toggle('on',!!S.multi); if(!S.wait) sub=(S.multi?(isRack()?'一格多筆 · 這格刷完,刷下一格的儲位條碼 · ':'一格多筆 · 刷完檢查下方清單,按「完成，刷下一格」 · '):'一格一筆 · ')+sub.replace(/^這格 \d+ 批 · /,''); }
     $('mItemL').classList.add('hide'); $('mLocL').classList.toggle('hide',!S.wait); $('mTitle').textContent=S.wait?'手動輸入儲位':'手動輸入標籤(讀不到時)';
   }else{
     var o=activeOrder(), okN=o?o.items.filter(function(i){ return i.st==='ok'; }).length:0;
