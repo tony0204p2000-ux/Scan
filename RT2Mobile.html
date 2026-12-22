@@ -3414,7 +3414,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.1.0（2026-12-21）';
+var VER='v1.1.1（2026-12-21）';
 /* ---- RT2 儲位與批號規則（和電腦端 RT2 盤點工具相同） ---- */
 var RT2L=(function(){
   var RACKS=[]; for(var i=1;i<=10;i++) RACKS.push([i,'NC',(i-1)*110+1,i*110]);
@@ -3430,9 +3430,12 @@ var RT2L=(function(){
     if(/^\dF-\d{1,3}[A-Z]$/.test(u)) return 'LY '+u.slice(0,2);
     return null;
   }
-  function step(loc,d){ var u=String(loc||'').toUpperCase(), L=/^(.*-)([A-Z])$/.exec(u); if(L){ var c=L[2].charCodeAt(0)+d; return c<65||c>90?'':L[1]+String.fromCharCode(c); } var m=/^(.*?)(\d+)$/.exec(u); if(!m) return ''; var n=+m[2]+d; if(n<0) return ''; var t=String(n); while(t.length<m[2].length) t='0'+t; return m[1]+t; }
+  /* W01~W08 每排最後一格(使用者 2026-12-21,同電腦端):W01 到 2,W02~W05 到 3,W06~W08 到 4;走道 A/B 到 B */
+  var ROWMAX={W01:2,W02:3,W03:3,W04:3,W05:3,W06:4,W07:4,W08:4};
+  function rowEnd(loc){ var m=/^(W0[1-8])-(\d+|[A-Z])$/.exec(String(loc||'').toUpperCase()); if(!m||!ROWMAX[m[1]]) return ''; return (/^\d+$/.test(m[2])? +m[2]>=ROWMAX[m[1]] : m[2]>='B')? m[1] : ''; }
+  function step(loc,d){ if(d>0 && rowEnd(loc)) return ''; var u=String(loc||'').toUpperCase(), L=/^(.*-)([A-Z])$/.exec(u); if(L){ var c=L[2].charCodeAt(0)+d; return c<65||c>90?'':L[1]+String.fromCharCode(c); } var m=/^(.*?)(\d+)$/.exec(u); if(!m) return ''; var n=+m[2]+d; if(n<0) return ''; var t=String(n); while(t.length<m[2].length) t='0'+t; return m[1]+t; }
   function defMulti(loc){ var u=String(loc||'').toUpperCase(), m=/^GC-(\d{4})$/.exec(u); if(/^NC-/.test(u)) return false; if(m && +m[1]>=1 && +m[1]<=639) return false; return true; }   /* NC、GC-0001~0639 一格一筆(使用者 2026-12-21) */
-  return {area:area,step:step,defMulti:defMulti};
+  return {area:area,step:step,defMulti:defMulti,rowEnd:rowEnd};
 })();
 /* 批號防呆：同 R55 規則，RT2 舊批號 KE017 例外（使用者 2026-12-19） */
 var RL={lotErr:function(t){ t=String(t||'').trim().toUpperCase(); if(t==='KE017') return ''; return R55.lotErr(t); },
@@ -3989,13 +3992,13 @@ function cntBtn(k){
   pauseRead(); cur={lot:null,wf:null,t:0};
   var list=recsOf('cnt'), here=list.filter(function(x){ return x.l===S.loc && !x.e; }).length;
   if(k==='multi'){ S.multi=true; save(); setVd('warn','一格多筆 · '+S.loc,'下方會列出這格刷到的標籤;刷完檢查好按「完成，刷下一格」'); renderScan(); return; }
-  if(k==='next'){ var nx=RT2L.step(S.loc,1); if(!nx){ setVd('warn','算不出下一格','請刷下一格的儲位條碼'); renderScan(); return; } S.loc=nx; S.multi=RT2L.defMulti(nx); save(); setVd('ok','下一格 '+nx,(S.multi?'一格多筆':'一格一筆')+':對準標籤後按「刷讀標籤」'); beep('tick'); renderScan(); return; }
+  if(k==='next'){ var nx=RT2L.step(S.loc,1); if(!nx){ var re=RT2L.rowEnd(S.loc); if(re) setVd('warn',re+' 這排到底了',re+' 最後一格是 '+S.loc+'。請換排,刷新儲位的條碼'); else setVd('warn','算不出下一格','請刷下一格的儲位條碼'); beep('bad'); renderScan(); return; } S.loc=nx; S.multi=RT2L.defMulti(nx); save(); setVd('ok','下一格 '+nx,(S.multi?'一格多筆':'一格一筆')+':對準標籤後按「刷讀標籤」'); beep('tick'); renderScan(); return; }
   if(k==='empty'){
     if(here){ setVd('warn','這格已經刷到 '+here+' 張標籤','不是空格;要換格子按「下一格」'); beep('bad'); renderScan(); return; }
     var was=S.loc, nx2=RT2L.step(S.loc,1);
     if(!list.some(function(x){ return x.e && x.l===was; })) list.push({id:devName()+'-'+(++cfg.seq),l:was,b:'',wf:'',e:1,t:stamp()});
     if(nx2){ S.loc=nx2; S.multi=RT2L.defMulti(nx2); }
-    save(); setVd('ok','已記錄空格 · '+was,nx2?'換到下一格 '+nx2:''); beep('tick'); renderScan(); return;
+    var re2=RT2L.rowEnd(was); save(); if(re2) setVd('warn','已記錄空格 · '+was+' · '+re2+' 這排到底了','請換排,刷新儲位的條碼'); else setVd('ok','已記錄空格 · '+was,nx2?'換到下一格 '+nx2:''); beep('tick'); renderScan(); return;
   }
   if(k==='undo'){
     var lastR=list[list.length-1];
@@ -4014,7 +4017,7 @@ function renderMList(){
   var S=LS.cnt, el=$('mList'), on=mode==='cnt' && !S.wait && !!S.multi;
   el.classList.toggle('hide',!on); if(!on) return;
   var rs=recsOf('cnt').filter(function(x){ return x.l===S.loc && !x.e; }).slice().reverse(), nx=RT2L.step(S.loc,1);
-  el.innerHTML='<div class="mh"><b>'+esc(S.loc)+' · 已刷 '+rs.length+' 張</b><button type="button" id="mDone">完成，刷下一格'+(nx?' '+esc(nx):'')+'</button></div>'+
+  el.innerHTML='<div class="mh"><b>'+esc(S.loc)+' · 已刷 '+rs.length+' 張</b><button type="button" id="mDone">'+(nx?'完成，刷下一格 '+esc(nx):RT2L.rowEnd(S.loc)?'完成，這排到底':'完成，刷下一格')+'</button></div>'+
     (rs.length?rs.map(function(r,i){ return '<div class="mr"><span class="n">'+(rs.length-i)+'</span><span class="t"><b>'+esc(r.b)+'</b> '+esc(wfShow(r.wf))+'<small>'+esc(String(r.t).slice(11,16))+'</small></span><button type="button" data-mdel="'+esc(r.id)+'" class="'+(mArm===r.id?'arm':'')+'">'+(mArm===r.id?'再按一次刪除':'刪除')+'</button></div>'; }).join(''):'<div class="em">還沒刷到標籤</div>');
 }
 $('mList').addEventListener('click',function(e){
