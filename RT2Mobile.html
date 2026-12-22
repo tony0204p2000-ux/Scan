@@ -3425,7 +3425,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.2.1（2026-12-22）';
+var VER='v1.2.2（2026-12-22）';
 /* ---- RT2 儲位與批號規則（和電腦端 RT2 盤點工具相同） ---- */
 var RT2L=(function(){
   var RACKS=[]; for(var i=1;i<=10;i++) RACKS.push([i,'NC',(i-1)*110+1,i*110]);
@@ -3988,7 +3988,7 @@ function sessAdd(lot,wf,src){
 function isRack(){ return cfg.rk==='rack'; }
 function renderMode(){ var b=$('cMode'); if(!b) return; b.textContent=isRack()?'固定架':'移動櫃'; b.classList.toggle('rack',isRack()); }
 function setRack(on){ cfg.rk=on?'rack':'cab'; save(); renderMode(); renderScan(); }
-function locVd(){ var S=LS.cnt; return S.multi?(isRack()?'一格多筆:這格刷完,刷下一格的儲位條碼':'一格多筆:刷完檢查下方清單,按「完成，刷下一格」'):'一格一筆:刷完一張自動換下一格;空的格子按「空格」'; }
+function locVd(){ var S=LS.cnt; return S.multi?(isRack()?'一格多筆:這格刷完按「完成，刷下一格」,或直接刷下一格的儲位條碼':'一格多筆:刷完檢查下方清單,按「完成，刷下一格」'):'一格一筆:刷完一張自動換下一格;空的格子按「空格」'; }
 /* 刷到的儲位和模式不合 → 問要不要切換(GC-0640 以後、GC-000A~D 不問) */
 function modeCheck(loc){
   var want=!RT2L.defMulti(loc)?'cab':/^(W|106-|U11|[0-9]F-)/.test(loc)?'rack':''; if(!want || (want==='rack')===isRack()) return;
@@ -4041,7 +4041,7 @@ function renderMList(){
   var S=LS.cnt, el=$('mList'), on=mode==='cnt' && !S.wait && !!S.multi;
   el.classList.toggle('hide',!on); if(!on) return;
   var rs=recsOf('cnt').filter(function(x){ return x.l===S.loc && !x.e; }).slice().reverse(), nx=RT2L.step(S.loc,1);
-  el.innerHTML='<div class="mh"><b>'+esc(S.loc)+' · 已刷 '+rs.length+' 張</b><button type="button" id="mDone"'+(isRack()?' class="hide"':'')+'>'+(nx?'完成，刷下一格 '+esc(nx):RT2L.rowEnd(S.loc)?'完成，這排到底':'完成，刷下一格')+'</button></div>'+
+  el.innerHTML='<div class="mh"><b>'+esc(S.loc)+' · 已刷 '+rs.length+' 張</b><button type="button" id="mDone">'+(nx?'完成，刷下一格 '+esc(nx):RT2L.rowEnd(S.loc)?'完成，這排到底':'完成，刷下一格')+'</button></div>'+
     (rs.length?rs.map(function(r,i){ return '<div class="mr"><span class="n">'+(rs.length-i)+'</span><span class="t"><b>'+esc(r.b)+'</b> '+esc(wfShow(r.wf))+'<small>'+esc(String(r.t).slice(11,16))+'</small></span><button type="button" data-mdel="'+esc(r.id)+'" class="'+(mArm===r.id?'arm':'')+'">'+(mArm===r.id?'再按一次刪除':'刪除')+'</button></div>'; }).join(''):'<div class="em">還沒刷到標籤</div>');
 }
 $('mList').addEventListener('click',function(e){
@@ -4198,7 +4198,7 @@ function renderScan(){
     t=S.wait?'① '+(mode==='mv'?'新儲位':'儲位'):'② 標籤';
     sub=(S.wait?'':'這格 '+here+' 批 · ')+(reading?(S.wait?'讀取儲位中…':'讀取中…'):(S.wait?'對準儲位條碼後按下一步':(running?'對準後按下一步':'按「開始」啟動相機')));
     if(S.wait) setBtn('btnAlt','','hide'); else setBtn('btnAlt','改儲位','');
-    if(mode==='cnt'){ renderMList(); $('panel').classList.toggle('multi',!S.wait && !!S.multi); ['cMulti','cNext','cEmpty'].forEach(function(id){ $(id).classList.toggle('hide',S.wait||isRack()); }); renderMode(); $('cMulti').classList.toggle('on',!!S.multi); if(!S.wait) sub=(S.multi?(isRack()?'一格多筆 · 這格刷完,刷下一格的儲位條碼 · ':'一格多筆 · 刷完檢查下方清單,按「完成，刷下一格」 · '):'一格一筆 · ')+sub.replace(/^這格 \d+ 批 · /,''); }
+    if(mode==='cnt'){ renderMList(); $('panel').classList.toggle('multi',!S.wait && !!S.multi); ['cMulti','cNext','cEmpty'].forEach(function(id){ $(id).classList.toggle('hide',S.wait||isRack()); }); renderMode(); $('cMulti').classList.toggle('on',!!S.multi); if(!S.wait) sub=(S.multi?(isRack()?'一格多筆 · 這格刷完按「完成，刷下一格」(或刷下一格的儲位條碼) · ':'一格多筆 · 刷完檢查下方清單,按「完成，刷下一格」 · '):'一格一筆 · ')+sub.replace(/^這格 \d+ 批 · /,''); }
     $('mItemL').classList.add('hide'); $('mLocL').classList.toggle('hide',!S.wait); $('mTitle').textContent=S.wait?'手動輸入儲位':'手動輸入標籤(讀不到時)';
   }else{
     var o=activeOrder(), okN=o?o.items.filter(function(i){ return i.st==='ok'; }).length:0;
