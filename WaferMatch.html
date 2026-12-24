@@ -155,6 +155,13 @@ main{padding:10px;overflow-x:hidden;overflow-x:clip}
 #errDetail span{color:#f3c9cb;flex:none;max-width:46%}
 #errDetail b{font-family:var(--mono);font-size:17px;text-align:right;word-break:break-all}
 #errDetail b.ok{color:var(--cyan)} #errDetail b.bad{color:#ff8a8f}
+#lotbad{position:fixed;inset:0;z-index:22;display:none;align-items:center;justify-content:center;background:rgba(10,11,13,.8);padding:16px}
+#lotbad.show{display:flex}
+#lotbad .lbbox{width:100%;max-width:420px;background:#3a2a0c;border:2px solid var(--amber);border-radius:16px;padding:18px;color:#fff}
+#lotbad h3{margin:0 0 8px;font-size:22px;color:var(--amber)}
+#lotbad b{display:block;font-family:var(--mono);font-size:30px;letter-spacing:.08em}
+#lotbad p{margin:8px 0;font-size:15px;color:#f3e2c4;line-height:1.5}
+#lbOk{width:100%;margin-top:10px;min-height:60px;font-size:19px;font-weight:700;background:var(--amber);border-color:var(--amber);color:#221a08}
 #errOk{margin-top:14px;min-height:64px;font-size:19px;font-weight:700;background:#fff;color:#3a1114;border-color:#fff}
 </style>
 </head>
@@ -226,6 +233,14 @@ main{padding:10px;overflow-x:hidden;overflow-x:clip}
 
 
 <div id="okflash"><b>✓</b><span>CORRECT</span><small>比對相符，繼續下一筆</small></div>
+<!-- 批號讀錯:暫停讀取,按「再刷一次」才繼續 -->
+<div id="lotbad"><div class="lbbox">
+  <h3>批號讀錯</h3>
+  <b id="lbVal"></b>
+  <p id="lbWhy"></p>
+  <p>這筆沒有記錄。對準同一張標籤後按「再刷一次」。</p>
+  <button type="button" id="lbOk">再刷一次</button>
+</div></div>
 <div id="err">
   <h3>✕ ERROR</h3>
   <p>資料不相符，請確認後重新掃描這一筆。</p>
@@ -289,11 +304,48 @@ function extractDigits(v){ return (v||'').replace(/[^0-9]/g,''); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function isLot5(v){ return /^[A-Za-z0-9]{5}$/.test((v||'').trim()); }
 /* 鏡頭讀到的 LOT NO 一定是英文+數字混合(不會是純數字或純英文),避免把 5 位數的數量條碼當成 LOT NO */
-function camLot(v){ v=(v||'').trim(); return isLot5(v) && /[A-Za-z]/.test(v) && /[0-9]/.test(v); }
+function camLot(v){ v=(v||'').trim(); return isLot5(v) && /[A-Za-z]/.test(v) && /[0-9]/.test(v) && !wfLotErr(v); }
 /* 早期標籤的刻號用 ; , ? 分隔,一律換成 / */
 function normEng(v){ return (v||'').trim().replace(/[;,?；，？、\s]+/g,'/').replace(/^\/+|\/+$/g,''); }
 function isEngrave(v){ return /^[0-9\/]+$/.test(normEng(v)) && /[0-9]/.test(v); }
 function isQty(v){ return /^[0-9]+$/.test((v||'').trim()); }
+
+/* ===== 批號防呆(依「批號編碼規則與刷讀防呆」「IC標籤刷讀規則」) =====
+   第 1 碼年(0~9=2000~2009、A=2010…Q=2026)、第 2 碼月(1~9、A~C)、第 5 碼一定是數字、年月不會比今天晚。
+   Wafer 批號 5 碼;IC 批號 7 碼(前 5 碼同一套,第 6~7 碼後綴不檢查)。只擋「一定錯」的。 */
+var WF_LOT_EXCEPT={KE017:1}, IC_LOT_EXCEPT={LE027E1:1};
+function lotCore(t,n){
+  if(!new RegExp('^[A-Z0-9]{'+n+'}$').test(t)) return '批號要 '+n+' 碼英文數字';
+  if(!/[A-Z]/.test(t) || !/\d/.test(t)) return '批號要英文和數字混合';
+  var m='123456789ABC'.indexOf(t.charAt(1))+1;
+  if(!m) return '第 2 碼是月份（1～9、A～C），不會是「'+t.charAt(1)+'」';
+  if(!/\d/.test(t.charAt(4))) return '第 5 碼一定是數字，不會是「'+t.charAt(4)+'」';
+  var c=t.charAt(0), y=/\d/.test(c)?2000+(+c):2010+c.charCodeAt(0)-65, d=new Date();
+  if(y*12+m>d.getFullYear()*12+d.getMonth()+1) return '批號年月 '+y+'-'+(m<10?'0':'')+m+' 比今天晚';
+  return '';
+}
+function wfLotErr(t){ t=norm(t); return WF_LOT_EXCEPT[t]?'':lotCore(t,5); }
+function icLotErr(t){ t=norm(t); return IC_LOT_EXCEPT[t]?'':lotCore(t,7); }
+/* 「看起來像批號」:n 碼英數混合(用來分辨「讀歪的批號」和「不是批號」) */
+function lotLike(t,n){ t=norm(t); return new RegExp('^[A-Z0-9]{'+n+'}$').test(t) && /[A-Z]/.test(t) && /\d/.test(t); }
+
+/* 相機分層判定:①沒有像批號的 → 照常 ②有但不合規則 → 先忽略約 1 秒,期間讀到合法的就用
+   ③ 1 秒後還是只有不合規則的 → 暫停讀取、錯誤音、跳提醒,按「再刷一次」才繼續。回傳 true = 這格先不處理 */
+var badLot={since:0,last:0}, lotBadOpen=false;
+function badLotGate(okLot,bad,errFn,now){
+  if(okLot || !bad.length){ if(okLot) badLot.since=0; return false; }
+  if(!badLot.since || now-badLot.last>1500) badLot.since=now;
+  badLot.last=now;
+  if(now-badLot.since<1000) return true;
+  badLot.since=0;
+  var u=norm(bad[0]);
+  lotBadOpen=true; if(typeof syncPause==='function') syncPause();
+  beep(false); setTimeout(function(){ if(lotBadOpen) beep(false); },700);
+  document.getElementById('lbVal').textContent=u;
+  document.getElementById('lbWhy').textContent=errFn(u);
+  document.getElementById('lotbad').classList.add('show');
+  return true;
+}
 function numTokens(v){ return (v||'').split(/[^0-9]+/).filter(function(t){ return t!==''; }); }
 function sortNumeric(list){
   return list.slice().sort(function(a,b){ var na=parseInt(a,10), nb=parseInt(b,10); return na!==nb?na-nb:a.localeCompare(b); });
@@ -396,7 +448,7 @@ function modeOut(){
         ex:(nl&&!s.cur.lot)?'LOT NO A1B23':'刻號 01/02', max:(nl&&!s.cur.lot)?5:0,
         cam:function(){ return false; },
         submit:function(t){
-          if(nl && !s.cur.lot){ if(!isLot5(t)) return {err:'LOT NO 必須是 5 碼英數字'}; s.cur.lot=t.trim(); s.cur.tl=Date.now()+1e9; return {msg:'LOT NO '+norm(t)+'，接著輸入刻號',partial:true}; }
+          if(nl && !s.cur.lot){ var le=wfLotErr(t); if(le) return {err:'LOT NO '+norm(t)+' 不對：'+le}; s.cur.lot=t.trim(); s.cur.tl=Date.now()+1e9; return {msg:'LOT NO '+norm(t)+'，接著輸入刻號',partial:true}; }
           if(!isEngrave(t)) return {err:'刻號只能是數字與「/」'};
           s.cur.eng=t; var r=complete(); if(r.soft) r={err:r.soft}; return r;
         }};
@@ -411,6 +463,8 @@ function modeOut(){
          QTY(片數 25)、STOCK NO 等其他一維條碼一律不當刻號,避免誤讀。 */
       var lots=lst.filter(function(x){ return !x.two && camLot(x.t); });
       var e2=lst.filter(function(x){ return x.two && isEngrave(x.t); });
+      var badL=lst.filter(function(x){ return !x.two && lotLike(x.t,5) && wfLotErr(x.t); }).map(function(x){ return x.t; });
+      if(badLotGate(lots.length>0 || !!c.lot, badL, wfLotErr, now)) return;
       if(lots.length){ if(norm(lots[0].t)!==norm(c.lot)) c.lot=lots[0].t; c.tl=now; }
       if(e2.length){ if(c.eng!==e2[0].t) c.eng=e2[0].t; c.te=now; }
       /* 讀到刻號 QR Code 卻一直讀不到 LOT NO(細的一維條碼):提示靠近/自動放大 */
@@ -521,7 +575,8 @@ function modeIn(){
         submit:function(t){ if(t.toUpperCase().indexOf('WF')<0) return {err:'刻號必須含「WF」'}; s.eng=t; s.ph=3; return {msg:'刻號 '+t+' → '+engraveNumber(t)}; }};
       if(s.ph===3) return {key:'inLot',kind:'lot',name:'Wafer LOT NO',hint:'5 碼英數字；同一張標籤上的 WF ID 會一起讀並立即比對',ex:'A1B23',max:5,cam:camLot,
         pair:{key:'wfid',kind:'eng',cam:isEngrave},
-        submit:function(t){ if(!isLot5(t)) return {err:'LOT NO 必須是 5 碼英數字'}; s.lot=t; s.ph=4; return {msg:'LOT NO '+norm(t)+'，等待 WF ID',partial:true}; }};
+        lotRule:{n:5,err:wfLotErr},
+        submit:function(t){ var le=wfLotErr(t); if(le) return {err:'LOT NO '+norm(t)+' 不對：'+le}; s.lot=t; s.ph=4; return {msg:'LOT NO '+norm(t)+'，等待 WF ID',partial:true}; }};
       return {key:'wfid',kind:'eng',name:'WF ID',hint:'只能是數字與「/」，掃到就立即比對',ex:'112',cam:isEngrave,
         submit:function(t){ t=normEng(t); if(!isEngrave(t)) return {err:'WF ID 只能是數字與「/」'}; s.wf=t; compare(); return {done:true}; }};
     },
@@ -561,7 +616,9 @@ function modeIC(){
   /* 鏡頭用的黑箱條碼判斷(比手動輸入嚴格):料號 ≥3 碼、批號 ≥3 碼、數量是數字,分隔符號不能是空白。
      外箱標籤最下方「BOX: 2 OF 3」條碼內容是「2 OF 3」,用空白分隔會被當成批號 OF,所以排除。 */
   function camBB(t){ return /^[A-Za-z0-9][A-Za-z0-9\-]{2,}([^A-Za-z0-9\-\s])[A-Za-z0-9\-]{3,}\1[0-9]+/.test((t||'').trim()); }
-  function camRc(t){ return validRc(t) && !parseBB(t) && t.length<=40; }
+  function camRc(t){ return validRc(t) && !parseBB(t) && t.length<=40 && !icLotErr(lotPrefix(t)); }
+  /* 像 RUN CARD 批號但前段不合 IC 批號規則(讀歪) */
+  function badRc(t){ return validRc(t) && !parseBB(t) && lotLike(lotPrefix(t),7) && !!icLotErr(lotPrefix(t)); }
   function camQty(t){ return isQty(t) && t.length<=7; }
   function rcSum(){ return sumQty(s.rc.map(function(x){ return x.qty; })); }
   function bbSum(){ return sumQty(s.bb.map(function(x){ return x.qty; })); }
@@ -603,7 +660,8 @@ function modeIC(){
   /* 黑箱合併條碼:收下這箱(批號和第一箱不同就立即判定錯誤) */
   function takeBB(t){
     var p=parseBB(t); if(!p) return {err:'黑箱條碼格式不符（料號、批號、數量）'};
-    var lot=p.lot.toUpperCase();
+    var lot=p.lot.toUpperCase(), le=icLotErr(lot);
+    if(le) return {err:'黑箱批號 '+lot+' 不對：'+le+'，請重刷'};
     if(s.bb.length>0 && lot!==s.bb[0].lot){ mismatch(s.bb[0].lot,lot,t); return {done:true}; }
     s.bb.push({lot:lot,qty:p.qty,raw:t}); s.held=true; s.lastBB=t; s.lastBBSeen=Date.now(); sig='';
     return {msg:'黑箱第 '+s.bb.length+' 箱：'+lot+' × '+p.qty+'，累計 '+bbSum()+'　（已暫停讀取）'};
@@ -629,7 +687,7 @@ function modeIC(){
       if(rc) return {key:'rc',kind:'label',name:'RUN CARD 第 '+n+' 張',hint:'批號（批號-流水碼）和數量兩條條碼都讀到才算完成（手動輸入：先批號再數量）',
         ex:s.cur.lot?'數量 100':'批號 A1B23-001', num:!!s.cur.lot, cam:function(){ return false; },
         submit:function(t){
-          if(!s.cur.lot){ if(!validRc(t)) return {err:'批號格式需為「批號-流水碼」'}; s.cur.raw=t.trim().toUpperCase(); s.cur.lot=lotPrefix(t).toUpperCase(); s.cur.tl=Date.now()+1e9; return {msg:'RUN CARD 批號 '+s.cur.lot+'，接著輸入數量',partial:true}; }
+          if(!s.cur.lot){ if(!validRc(t)) return {err:'批號格式需為「批號-流水碼」'}; var le=icLotErr(lotPrefix(t)); if(le) return {err:'批號 '+lotPrefix(t).toUpperCase()+' 不對：'+le}; s.cur.raw=t.trim().toUpperCase(); s.cur.lot=lotPrefix(t).toUpperCase(); s.cur.tl=Date.now()+1e9; return {msg:'RUN CARD 批號 '+s.cur.lot+'，接著輸入數量',partial:true}; }
           if(!isQty(t)) return {err:'數量只能是數字'};
           s.cur.qty=t.trim(); var r=completeRc(); if(r.soft) r={err:r.soft}; return r;
         }};
@@ -640,7 +698,10 @@ function modeIC(){
     scan:function(lst,now){
       if(s.held || now<s.readyAt) return;
       if(s.ph==='bb'){
-        var cands=lst.filter(function(x){ return camBB(x.t); });
+        var all=lst.filter(function(x){ return camBB(x.t); });
+        var cands=all.filter(function(x){ return !icLotErr(parseBB(x.t).lot); });
+        var badB=all.filter(function(x){ return icLotErr(parseBB(x.t).lot); }).map(function(x){ return parseBB(x.t).lot; });
+        if(badLotGate(cands.length>0,badB,icLotErr,now)) return;
         /* 剛收的那箱還在畫面裡:要先離開鏡頭一下(兩箱內容可能完全一樣,不能用內容判斷) */
         if(s.lastBB){
           var same=cands.some(function(x){ return x.t===s.lastBB; });
@@ -659,6 +720,8 @@ function modeIC(){
       if(c.lot && !c.qty && now-c.tl>4000) c.lot='';      /* 只讀到一半太久:作廢,避免和下一張配錯 */
       if(c.qty && !c.lot && now-c.tq>4000) c.qty='';
       var lots=lst.filter(function(x){ return camRc(x.t); }), qs=lst.filter(function(x){ return camQty(x.t); });
+      var badR=lst.filter(function(x){ return badRc(x.t); }).map(function(x){ return lotPrefix(x.t); });
+      if(badLotGate(lots.length>0 || !!c.lot, badR, icLotErr, now)) return;
       if(lots.length){ var raw=lots[0].t.toUpperCase(); if(raw!==c.raw){ c.raw=raw; c.lot=lotPrefix(raw); } c.tl=now; }
       /* 數量是純數字:畫面裡只有一個數字條碼才收,避免拿到別的數字 */
       var qd=[]; qs.forEach(function(x){ if(qd.indexOf(x.t)<0) qd.push(x.t); });
@@ -784,7 +847,7 @@ function feed(text){
 /* 空白送出(手動輸入或條碼槍只按 Enter)= 按底部主按鈕,和電腦版一樣 */
 function held(){ return !!(cur.isHeld && cur.isHeld()); }
 /* 相機要不要讀:比對結果顯示中、手動輸入中、這張已讀完等按鈕時都暫停 */
-function syncPause(){ if(scanner) scanner.pause(busy || typing() || held()); }
+function syncPause(){ if(scanner) scanner.pause(busy || typing() || held() || lotBadOpen); }
 function pressNext(){ var nb=cur.next&&cur.next(); if(nb && nb.enabled && !busy){ nb.fn(); render(); syncPause(); } }
 function pressMain(){ var mb=cur.main(); if(mb && mb.enabled && !busy){ mb.fn(); if(!busy) render(); return true; } return false; }
 
@@ -807,6 +870,7 @@ function finish(mode,ok,cells,detail){
   renderLog();
 }
 function resume(){ busy=false; syncPause(); render(); }
+$('lbOk').addEventListener('click',function(){ $('lotbad').classList.remove('show'); lotBadOpen=false; badLot.since=0; clearSeen(); syncPause(); say('請對準同一張標籤重新刷讀',''); });
 $('errOk').addEventListener('click',function(){ $('err').classList.remove('show'); var f=errCb; errCb=null; if(f) f(); });
 
 /* ---------- 畫面 ---------- */
@@ -857,7 +921,7 @@ var scanner=null, frameName='W', stale={}, lastSeen={}, lastTake=0, HOLD=2500, H
 /* 'W' = WAFER 標籤框:依標籤右側條碼區(4 條一維條碼 + 下方 QR Code)的比例,寬:高 約 2:3 */
 var FRAME_CYCLE=['W','R','L','M','S','B'], W_AR=0.664;
 function frameLabel(k){ return k==='W'?'標籤':(PS.FRAME_LABEL[k]||''); }
-var learn2d=store('wm_learn2d')||{}, pend1d=null, lastAny=0, lotMiss=0, hintAt=0, autoZoomed=false, frameN=0;
+var learn2d=store('wm_learn2d')||{}, pend1d=null, lastAny=0, lotMiss=0, hintAt=0, frameN=0;
 /* 用「這一格之前」最後一次看到的時間判斷;不能用這一格本身,否則條碼一直在畫面裡就永遠不會過期 */
 var prevSeen=null;
 function isStale(t,now,key){ var x=stale[t]; if(!x) return false; var ls=(prevSeen && t in prevSeen)?prevSeen[t]:lastSeen[t]; return now-(ls||0)<(x.k===key?HOLD:HOLD2); }
@@ -903,10 +967,15 @@ function onCodes(ds){
 }
 function decide(list,now){
   if(++frameN%300===0){ for(var k in lastSeen) if(now-lastSeen[k]>60000){ delete lastSeen[k]; delete stale[k]; } }
-  if(busy || typing()) return;
+  if(busy || typing() || lotBadOpen) return;
   if(cur.labelMode){ cur.scan(list,now); return; }
   if(now-lastTake<GAP) return;
   var st=cur.step(); if(!st) return;
+  if(st.lotRule){
+    var okL=list.some(function(x){ return !x.two && st.cam(x.t); });
+    var badL=list.filter(function(x){ return !x.two && lotLike(x.t,st.lotRule.n) && st.lotRule.err(x.t); }).map(function(x){ return x.t; });
+    if(badLotGate(okL,badL,st.lotRule.err,now)) return;
+  }
 
   /* 同一張標籤一次收兩個:畫面中這一步的條碼只有一個、下一步的新條碼也只有一個時才配對(避免和隔壁標籤配錯) */
   if(st.pair){
@@ -958,12 +1027,9 @@ function decide(list,now){
   take(c.t,c.two,st);
 }
 function lotHint(){
-  var z=scanner&&scanner.caps().zoom;
-  if(z && !autoZoomed && scanner.zoomAt()<1.5){
-    autoZoomed=true;
-    setZoom(Math.min(2,z.max));
-    say('讀到 QR Code，LOT NO 條碼較細：已自動放大 2 倍，請保持對準','warn',5000);
-  }else say(IOS?'LOT NO 條碼較細讀不到：保持 15–20 公分（太近 iPhone 對不到焦），用「放大」讓條碼變大':'LOT NO 條碼較細讀不到：靠近一點讓條碼填滿框，或按「放大」','warn',5000);
+
+  /* 不自動調整倍率,只提示;要放大請按「放大」 */
+  say(IOS?'LOT NO 條碼較細讀不到：保持 15–20 公分（太近 iPhone 對不到焦），用「放大」讓條碼變大':'LOT NO 條碼較細讀不到：靠近一點讓條碼填滿框，或按「放大」','warn',5000);
 }
 function setZoom(z){
   return scanner.zoom(z).then(function(v){
@@ -1003,9 +1069,7 @@ function makeScanner(){
         var c=scanner.caps();
         $('torch').hidden=!c.torch; $('torch').className='';
         $('zoom').hidden=!c.zoom; $('zoom').className=''; $('zoom').textContent='放大';
-        clearSeen(); lastAny=Date.now(); autoZoomed=false;
-        var z=store('wm_zoom');
-        if(c.zoom && z>1.05) setZoom(Math.min(z,c.zoom.max));
+        clearSeen(); lastAny=Date.now();   /* 每次開相機都從 1 倍開始,不自動調整倍率 */
         syncPause();
       }
       if(s==='stopped') $('cam').classList.add('off');
