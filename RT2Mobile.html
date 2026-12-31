@@ -3439,7 +3439,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.4.5（2026-12-31）';
+var VER='v1.4.6（2026-12-31）';
 /* ---- RT2 儲位與批號規則（和電腦端 RT2 盤點工具相同） ---- */
 var RT2L=(function(){
   var RACKS=[]; for(var i=1;i<=10;i++) RACKS.push([i,'NC',(i-1)*110+1,i*110]);
@@ -4545,7 +4545,8 @@ function opRecord(o){
   var kl=wfList(o.k), list=opRecs();
   var dup=list.filter(function(r){ return r.b===o.b && wfList(r.k).some(function(n){ return kl.indexOf(n)>=0; }); })[0];
   if(dup){ setVd('warn','這次已刷過 · '+o.b,wfShow(dup.k)+(dup.l?' 在 '+dup.l:'')+'。不重複記錄;刷錯的到清單刪掉再刷'); beep('part'); renderScan(); return; }
-  var r={id:devName()+'-'+(++cfg.seq),m:o.m||'',b:o.b,q:+o.q,k:wfNorm(o.k),t:stamp(),src:o.src||'scan'};
+  if(!cfg.tok){ cfg.tok=Math.random().toString(36).slice(2,5).toUpperCase(); }   /* v1.4.6 每支手機一段亂數：重灌或同名也不會撞編號 */
+  var r={id:devName()+'-'+cfg.tok+(++cfg.seq),m:o.m||'',b:o.b,q:+o.q,k:wfNorm(o.k),t:stamp(),src:o.src||'scan'};
   if(S){ r.l=S.loc; if(S.pend) r.pend=1; }
   if(mode!=='mv') r.reason=cfg[opReasonKey()]||'';
   list.push(r); save();
