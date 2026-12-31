@@ -412,6 +412,7 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
 .lgl{max-height:52vh;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px;text-align:left}
 .lgS{max-height:none;border:0;margin-top:2px}
 #cur.ops .wRow{cursor:pointer}
+#cur .wRow.wfk .k,#cur .wRow.wfk .v{color:#d32f2f;font-weight:800}   /* v1.4.5 刻號紅字（入庫改用刻號算片數，和以前 Excel 刷 QTY 不同） */
 #cur.ops .wRow.tgt .s::after{content:"✎ 輸入";font-size:12px;color:var(--sub);white-space:nowrap}
 .lgA{position:sticky;top:0;background:var(--soft,#e8f1ee);padding:5px 10px;font-weight:800;font-size:14px}
 .lgR{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:5px 8px;border-top:1px solid var(--line)}
@@ -3438,7 +3439,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.4.4（2026-12-31）';
+var VER='v1.4.5（2026-12-31）';
 /* ---- RT2 儲位與批號規則（和電腦端 RT2 盤點工具相同） ---- */
 var RT2L=(function(){
   var RACKS=[]; for(var i=1;i<=10;i++) RACKS.push([i,'NC',(i-1)*110+1,i*110]);
@@ -4164,6 +4165,7 @@ function drawQR(){
   var bid=(String(t).split(':')[2]||'');   /* 批次編號：電腦歷史紀錄記同一個，用來追是哪一份 QR 傳回的 */
   $('qrTitle').textContent=qrTitleTxt+' · 第 '+(qrAt+1)+' / '+qrList.length+' 張'+(bid?' · 批次 '+bid:'');
   $('qrPrev').disabled=qrAt===0; $('qrNext').disabled=qrAt===qrList.length-1;
+  $('qrPrev').parentNode.style.display=qrList.length>1?'':'none';   /* v1.4.5 只有一張時不顯示上一張／下一張（原本停用的上一張是一塊黑的） */
 }
 $('qrPrev').onclick=function(){ if(qrAt>0){ qrAt--; drawQR(); } };
 $('qrNext').onclick=function(){ if(qrAt<qrList.length-1){ qrAt++; drawQR(); } };
@@ -4351,7 +4353,7 @@ var L5=(function(){
     return x[0]===a[0] && x[1].length===a[1].length && +x[1]>=+a[1] && +x[1]<=+b[1];
   }
   function info(u){ u=up(u); var rs=rules(); for(var i=0;i<rs.length;i++) if(hit(rs[i],u)) return rs[i]; return null; }
-  function ok(u){ var i=info(u); return !!i && !i.wf; }
+  function ok(u){ var i=info(u); return !!i && (!i.wf || cfg.lgBorrow!==false); }   /* v1.4.5 量大時 520W 借放 WF 櫃位（電腦設定，預設允許） */
   /* 清單：依區分組，同一排合併成一行（W02 1 2 3），範圍寫起訖（NC-1101~1210） */
   function groups(){
     var ar=[], at={};
@@ -4394,7 +4396,7 @@ function legalQR(t){
     for(var i=1;i<=lgCol.n;i++){ var ls=lgCol.parts[i]; head=head||ls[0]; ls.slice(1).forEach(function(l){ var f=l.split('|'); if(f[0]==='e') rs.push({t:'eq',a:f[1],area:f[2],wf:f[3]==='w'}); else if(f[0]==='p') rs.push({t:'pre',a:f[1],area:f[2],wf:f[3]==='w'}); else if(f[0]==='r') rs.push({t:'rng',a:f[1],b:f[2],area:f[3],wf:f[4]==='w'}); }); }
     lgCol={id:'',n:0,parts:{}};
     if(!rs.length) return;
-    cfg.lg={at:String(head.split('|')[1]||stamp()),rules:rs}; save(); lgNote(); pauseRead(); beep('ok');
+    cfg.lg={at:String(head.split('|')[1]||stamp()),rules:rs}; cfg.lgBorrow=head.split('|')[2]!=='B0'; save(); lgNote(); pauseRead(); beep('ok');
     setVd('ok','合法儲位已更新（'+rs.filter(function(r){ return !r.wf; }).length+' 項）','電腦 '+cfg.lg.at+' 的清單'); renderScan();
   }).catch(function(){ toast('合法儲位 QR 讀不出來,請再對準一次','bad'); });
 }
@@ -4457,12 +4459,13 @@ function kerfOf(t){ var s=t.replace(/\./g,'/'); if(!/[\/;,~\-、]/.test(s)) retu
 /* QTY 和刻號：數字可能是 QTY 也可能是單片刻號（05）→ 用「QTY＝刻號片數」配對 */
 function lbResolve(){
   var k=LB.k, q=null, n=LB.nums;
-  if(k){ var len=wfList(k).length; n.forEach(function(x){ if(+x===len) q=String(len); }); return {k:k,q:q,mis:!q && n.length?n[0]:''}; }
-  for(var i=0;i<n.length;i++) for(var j=0;j<n.length;j++){ if(i===j) continue; var kk=wfList(n[j]); if(kk && kk.length===+n[i] && n[j].length===2) return {k:n[j],q:String(+n[i]),mis:''}; }
-  if(mode!=='in' && n.length===1 && n[0].length===2 && wfList(n[0])) return {k:n[0],q:null,mis:''};   /* 出庫／移位：只有一個兩位數 → 單片刻號 */
+  /* v1.4.5（使用者 2026-12-31）入庫不刷 QTY：片數＝刻號片數，QTY 讀到也不看 */
+  if(k) return {k:k,q:String(wfList(k).length),mis:''};
+  var two=n.filter(function(x){ return x.length===2 && wfList(x); });
+  if(two.length===1) return {k:two[0],q:'1',mis:'',solo:n.indexOf('1')<0};
   return {k:null,q:null,mis:''};
 }
-function lbNeed(){ return mode==='in'?['m','b','q','k']:['b','k']; }   /* 出庫、移位只要批號＋刻號（片數照刻號算） */
+function lbNeed(){ return mode==='in'?['m','b','k']:['b','k']; }   /* v1.4.5 入庫：料號＋批號＋刻號（片數照刻號算）；出庫、移位：批號＋刻號 */
 /* STOCK NO 比 ITEM NO 長（加字首字尾，例 L031-RL6900B、RL6900B-I）：讀到兩個時取包含另一個的那個；沒有包含關係取最長 */
 function lbPart(){ var a=LB.m.slice().sort(function(x,y){ return y.length-x.length; }); if(a.length<2) return a[0]||null;
   for(var i=0;i<a.length;i++) for(var j=0;j<a.length;j++) if(i!==j && a[i].indexOf(a[j])>=0) return a[i];
@@ -4508,11 +4511,10 @@ function opDets(dets){
   LB.t=now;
   var rv=lbResolve(), have={m:!!lbPart(),b:!!LB.b,q:!!rv.q,k:!!rv.k};
   /* 有刻號也有數字，但數字都不是刻號片數 → 等一下確定沒有別的數字，就整張不收（QTY 和刻號不符） */
-  if(LB.b && LB.k && !rv.q && LB.nums.length && !LB.mis){ LB.mis=now; clearTimeout(opFinT); opFinT=setTimeout(function(){ var r2=lbResolve(); if(!LB.mis || r2.q || !LB.b) return; var bo={m:lbPart()||'',b:LB.b,q:LB.nums[0],k:LB.k,src:'scan'}; opLast={key:LB.b+'|'+LB.k,t:Date.now()}; LB=lbNew(); opRecord(bo); },900); }
   if(lbNeed().every(function(k){ return have[k]; })){
     /* 等一下下，收齊同一張標籤上的 STOCK NO／ITEM NO 再取長的 */
-    if(!LB.fin){ LB.fin=now; clearTimeout(opFinT); opFinT=setTimeout(function(){ if(LB.fin) lbDone('scan'); },mode==='in'?600:250); }
-    if(LB.m.length>=2 && LB.fin) { clearTimeout(opFinT); lbDone('scan'); }
+    if(!LB.fin){ LB.fin=now; clearTimeout(opFinT); opFinT=setTimeout(function(){ if(LB.fin) lbDone('scan'); },rv.solo?700:250); }   /* v1.4.5 收齊等 0.25 秒；只讀到一個兩位數（可能是 QTY）多等一下看有沒有範圍刻號 */
+    if(LB.m.length>=2 && LB.fin && !rv.solo) { clearTimeout(opFinT); lbDone('scan'); }
     return;
   }
   if(changed){ beep('tick'); renderScan(); }
@@ -4527,7 +4529,7 @@ function lbDone(src){
 function opCheck(o){
   var le=RL.lotErr(o.b); if(le) return le;
   var kl=wfList(o.k); if(!kl) return '刻號格式例如 01-25、01/02/03';
-  if(mode!=='in' && (o.q===null || o.q===undefined || o.q==='')) o.q=String(kl.length);
+  o.q=String(kl.length);   /* v1.4.5 片數一律照刻號 */
   if(!/^\d{1,2}$/.test(String(o.q)) || +o.q<1) return '數量要是 1~25';
   if(+o.q!==kl.length) return 'QTY '+o.q+' 和刻號 '+wfShow(o.k)+'('+kl.length+' 片)不符,整張不收';
   if(mode==='in' && !o.m) return '請輸入料號(STOCK NO)';
@@ -4558,7 +4560,7 @@ function opView(reading){
   if(S){ h=row(mode==='mv'?'搬到儲位':'儲位',S.wait?(reading?'讀取中…':'對準儲位後按下一步'):S.loc+(S.pend?'(臨時儲位)':''),S.wait?'tgt':'ok'); }
   if(!S || !S.wait){
     if(mode==='in' || m) h+=row('STOCK NO',m,m?'ok':'tgt');
-    h+=row('LOT NO',LB.b,LB.b?'ok':'tgt')+(mode==='in'?row('QTY',rv.q,rv.q?'ok':'tgt'):'')+row('WF ID',rv.k?wfShow(rv.k):(LB.k?wfShow(LB.k):null),rv.k?'ok':'tgt');
+    h+=row('LOT NO',LB.b,LB.b?'ok':'tgt')+row('WF ID 刻號',rv.k?wfShow(rv.k)+'('+wfList(rv.k).length+' 片)':(LB.k?wfShow(LB.k):null),(rv.k?'ok':'tgt')+' wfk');
   }
   var n=opRecs().length;
   if(S){ var here=opRecs().filter(function(x){ return x.l===S.loc; }).length;
@@ -4603,7 +4605,7 @@ $('cur').addEventListener('click',function(e){
 function opSheet(){
   var S=OP[mode], locOnly=!!S && S.wait;
   ['mItem','mLot','mQty','mWf','mLoc'].forEach(function(id){ $(id).value=''; });
-  $('mItemL').classList.toggle('hide',locOnly); $('mLot').parentNode.classList.toggle('hide',locOnly); $('mQtyL').classList.toggle('hide',locOnly); $('mWf').parentNode.classList.toggle('hide',locOnly); $('mLocL').classList.toggle('hide',!locOnly);
+  $('mItemL').classList.toggle('hide',locOnly); $('mLot').parentNode.classList.toggle('hide',locOnly); $('mQtyL').classList.add('hide'); $('mWf').parentNode.classList.toggle('hide',locOnly); $('mLocL').classList.toggle('hide',!locOnly);
   $('mItemL').firstChild.textContent=mode==='in'?'料號 STOCK NO':'料號 STOCK NO(可空白)';
   $('mTitle').textContent=locOnly?'手動輸入儲位':'手動輸入'+OPN[mode]+'標籤(讀不到時)';
   if(!locOnly){ var rv=lbResolve(); $('mItem').value=lbPart()||''; $('mLot').value=LB.b||''; $('mQty').value=rv.q||''; $('mWf').value=rv.k||LB.k||''; }
@@ -4780,7 +4782,10 @@ function pump(){
   frame(v,function(){ active--; if(running) later(native?25:(poolOK?0:20)); });
   if(running && active<capacity()) later(40);
 }
+var fpsN=0, fpsT=0, fpsRes='';
+function fpsTick(){ fpsN++; var now=Date.now(); if(!fpsT) fpsT=now; if(now-fpsT>=2000){ var f=Math.round(fpsN*1000/(now-fpsT)); fpsN=0; fpsT=now; var el=$('camMsg'); if(el) el.textContent='相機實際解析度:'+fpsRes+' · 每秒辨識 '+f+' 次'+(native?'(手機內建辨識)':''); } }
 function frame(v,done){
+  var done0=done; done=function(){ fpsTick(); done0(); };
   var g=region(v), m=Math.max(g.cw,g.ch), lo=Math.min(1,1100/m), hi=Math.min(1,1400/m,Math.sqrt(1.8e6/(g.cw*g.ch))), canHi=hi>lo*1.15;
   tickN++;
   var useHi=native?true:(canHi && tickN%2===1), rot=tickN%4===3?!rotPref:rotPref;
@@ -4792,7 +4797,7 @@ function frame(v,done){
       var d=Array.prototype.slice.call(rs||[]).filter(function(r){ return NATIVE_NAME[r.format]; }).map(function(r){ return {text:r.rawValue,two:r.format==='qr_code'}; });
       onDets(d);
       var haveLot=d.some(function(x){ return !x.two && RL.isLot(x.text); });
-      if(!haveLot && (poolOK?freeWorker():tickN%2===0)) decodeJob(cv,opt(LINEAR,tickN%2?'h':'g'),function(extra){ if(stale()) return; if(extra.length){ rotPref=rot; onDets(extra.concat(d.filter(function(x){ return x.two; }))); } });
+      if(!haveLot && tickN%2===0 && (!poolOK || freeWorker())) decodeJob(cv,opt(LINEAR,tickN%2?'h':'g'),function(extra){ if(stale()) return; if(extra.length){ rotPref=rot; onDets(extra.concat(d.filter(function(x){ return x.two; }))); } });
     }).catch(function(){}).then(done);
     return;
   }
@@ -4837,7 +4842,7 @@ function startCam(){
     starting=false;
     if(!wantCam || $('vScan').className.indexOf('on')<0){ s.getTracks().forEach(function(t){ t.stop(); }); return; }
     stream=s; var v=$('video'); v.srcObject=s; $('cam').classList.add('live');
-    v.onloadedmetadata=function(){ $('camMsg').textContent='相機實際解析度:'+v.videoWidth+' × '+v.videoHeight; };
+    v.onloadedmetadata=function(){ fpsRes=v.videoWidth+' × '+v.videoHeight; fpsN=0; fpsT=0; $('camMsg').textContent='相機實際解析度:'+fpsRes; };
     var p=v.play(); if(p&&p.catch) p.catch(function(){});
     running=true; setWake(true); syncMain();
     try{
