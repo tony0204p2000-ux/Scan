@@ -405,14 +405,26 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
 #panel.multi{background:#fff7d6}
 #panel.multi #cur .wRow:first-child .v::after{content:'  一格多筆';color:#a06a00;font-size:.8em}
 @media (prefers-color-scheme: dark){ #panel.multi{background:#3a3012} .cRow button.on{background:#5a4510;color:#ffd970} }
-#mseg button[data-m]{pointer-events:none}
+/* v1.4.0 入庫／出庫／移位 */
+.mh .mseg button{padding:0 9px}
+#cMode{padding:0 9px;font-size:14px;margin-left:6px}
+#cMode.hide{display:none}
+.lgl{max-height:52vh;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px;text-align:left}
+.lgS{max-height:none;border:0;margin-top:2px}
+#cur.ops .wRow{cursor:pointer}
+#cur.ops .wRow.tgt .s::after{content:"✎ 輸入";font-size:12px;color:var(--sub);white-space:nowrap}
+.lgA{position:sticky;top:0;background:var(--soft,#e8f1ee);padding:5px 10px;font-weight:800;font-size:14px}
+.lgR{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:5px 8px;border-top:1px solid var(--line)}
+.lgR>span{min-width:48px;font-family:var(--mono);font-weight:700;font-size:15px}
+.lgR small{color:var(--sub);font-size:12px}
+.lgR button{min-width:40px;min-height:40px;border-radius:9px;font-size:15px;font-weight:700;font-family:var(--mono);padding:0 8px}
 
 </style>
 </head>
 <body>
 <div id="app">
   <header class="mh">
-    <div class="mseg" id="mseg"><button data-m="cnt" type="button" class="on">RT2 盤點</button></div><button type="button" id="cMode">移動櫃</button>
+    <div class="mseg" id="mseg"><button data-m="in" type="button">入庫</button><button data-m="out" type="button">出庫</button><button data-m="mv" type="button">移位</button><button data-m="cnt" type="button">盤點</button></div><button type="button" id="cMode">移動櫃</button>
     <div class="tot"><b class="num" id="hCnt">0</b><span id="hCntL">筆</span></div>
     <span class="hide" id="hDev"></span><button class="hide" id="btnSet" type="button"></button>
   </header>
@@ -498,21 +510,22 @@ header.mh .tot b{display:block;font-size:20px;color:var(--accent)}
     </div>
     
     <div class="note" id="camMsg">相機實際解析度:啟動相機後顯示</div>
-    <div class="note">RT2 盤點:手機不帶帳,只記「儲位＋標籤(批號、刻號)」,傳回主電腦的 RT2 盤點頁判定、重建。</div>
-    <div class="note">盤點資料只存在這支手機的瀏覽器裡,不會上傳。傳回電腦後按「電腦已收到」才會清掉。</div>
+    <div class="note">入庫、出庫、移位:刷完用 QR 傳回 RT2 電腦端「📱 接收手機資料」,直接寫進庫存(電腦再查一次刻號重複、收過的不會再寫)。儲位用 520W 合法儲位檢查;電腦「臨時儲位」卡片可以出 QR 更新這支手機的清單。<br>盤點:手機不帶帳,只記「儲位＋標籤(批號、刻號)」,傳回主電腦的 RT2 盤點頁判定、重建。</div><div class="note" id="lgMsg"></div>
+    <div class="note">資料只存在這支手機的瀏覽器裡,不會上傳。傳回電腦後按「電腦已收到」才會清掉;換日時已經出過 QR 的自動清掉,還沒傳回的會先提醒。</div>
     <div class="note" id="verMsg"></div>
     <div class="note" id="offMsg">離線開啟:檢查中…</div>
     <h2>清除資料</h2>
-    <div class="stack"><button class="danger" id="btnWipe" type="button">清空盤點資料<small>還沒傳回電腦的也會清掉</small></button></div>
+    <div class="stack"><button class="danger" id="btnWipe" type="button">清空入庫、出庫、移位、盤點資料<small>還沒傳回電腦的也會清掉</small></button></div>
   </div>
 </div></div>
 
 <!-- 手動輸入 -->
 <div id="sheet"><div id="sheetIn">
   <h3 id="mTitle">手動輸入</h3>
-  <label id="mItemL" class="hide">料號 ITEM NO<input type="text" id="mItem" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next"></label>
+  <label id="mItemL" class="hide">料號 STOCK NO<input type="text" id="mItem" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next"></label>
   <label>批號 LOT NO<input type="text" id="mLot" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next"></label>
-  <label>刻號 WF ID<input type="text" id="mWf" autocomplete="off" inputmode="text" spellcheck="false" enterkeyhint="next" placeholder="01/02/03"></label>
+  <label id="mQtyL" class="hide">數量 QTY<input type="text" id="mQty" autocomplete="off" inputmode="numeric" spellcheck="false" enterkeyhint="next" placeholder="25"></label>
+  <label>刻號 WF ID<input type="text" id="mWf" autocomplete="off" inputmode="text" spellcheck="false" enterkeyhint="next" placeholder="01-25 或 01/02/03"></label>
   <label id="mLocL">儲位<input type="text" id="mLoc" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="NC-0537"></label>
   <div id="sheetErr"></div>
   <div class="act" style="margin-top:6px"><button id="mCancel" type="button" style="flex:1;min-height:56px">取消</button><button class="primary" id="mOk" type="button" style="flex:2;min-height:56px;font-size:18px">確定</button></div>
@@ -3425,7 +3438,7 @@ var XW=(function(){
 'use strict';
 /* R55 手機端：外廠條碼（收料核對，內嵌）／廠內條碼（入庫、盤點＝R55 KGD 盤點，內嵌）／出貨核對
    相機與解碼沿用 R55 KGD 盤點；入庫、出貨核對的結果用 QR 傳回電腦端（RI1／RR1，和電腦端 v6.1.0 相同格式） */
-var VER='v1.2.2（2026-12-22）';
+var VER='v1.4.4（2026-12-31）';
 /* ---- RT2 儲位與批號規則（和電腦端 RT2 盤點工具相同） ---- */
 var RT2L=(function(){
   var RACKS=[]; for(var i=1;i<=10;i++) RACKS.push([i,'NC',(i-1)*110+1,i*110]);
@@ -3434,19 +3447,20 @@ var RT2L=(function(){
     var u=String(loc||'').trim().toUpperCase(), m;
     if((m=/^(NC|GC)-(\d{4})$/.exec(u))){ var n=+m[2]; for(var i=0;i<RACKS.length;i++){ var r=RACKS[i]; if(r[1]===m[1]&&n>=r[2]&&n<=r[3]) return '移動架 '+r[0]; } if(m[1]==='GC'&&n>=640&&n<=697) return 'GC-0640~0697'; return null; }
     if(/^GC-000[A-D]$/.test(u)) return 'GC-000A~D';
-    if((m=/^W(\d\d)(?:-(?:\d{1,2}|[A-Z]))?$/.exec(u))){ var w=+m[1]; if(w>=1&&w<=10) return 'W01~W10'; if([18,19,26,29].indexOf(w)>=0) return 'W'+m[1]; if(w>=50&&w<=54) return 'W50~W54'; if(w>=56&&w<=60) return 'W56~W60'; return null; }
-    if(u==='W22前') return 'W22前';
+    if((m=/^W(\d\d)(?:-(?:\d{1,2}|[A-Z]))?$/.exec(u))){ var w=+m[1]; if(w>=1&&w<=10) return 'W01~W10'; if([18,19,22,26,28,29].indexOf(w)>=0) return 'W'+m[1]; if(w>=50&&w<=54) return 'W50~W54'; if(w>=56&&w<=60) return 'W56~W60'; return null; }
+    if(u==='W22前') return 'W22';
     if(u==='U11') return 'U11';
-    if(/^106-[1-6]$/.test(u)) return '106 架';
+    if(/^W?106-[1-6]$/.test(u)) return 'W106 架';   /* v1.3.0 106 統一改 W106（使用者 2026-12-27） */
     if(/^\dF-\d{1,3}[A-Z]$/.test(u)) return 'LY '+u.slice(0,2);
     return null;
   }
   /* W01~W08 每排最後一格(使用者 2026-12-21,同電腦端):W01 到 2,W02~W05 到 3,W06~W08 到 4;走道 A/B 到 B */
-  var ROWMAX={W01:2,W02:3,W03:3,W04:3,W05:3,W06:4,W07:4,W08:4};
-  function rowEnd(loc){ var m=/^(W0[1-8])-(\d+|[A-Z])$/.exec(String(loc||'').toUpperCase()); if(!m||!ROWMAX[m[1]]) return ''; return (/^\d+$/.test(m[2])? +m[2]>=ROWMAX[m[1]] : m[2]>='B')? m[1] : ''; }
+  var ROWMAX={W01:2,W02:3,W03:3,W04:3,W05:3,W06:4,W07:4,W08:4,W10:0,W18:4,W19:4};   /* v1.3.0 加 W10（只有 A/B）、W18、W19 */
+  function normLoc(v){ var u=String(v||'').trim().toUpperCase(); if(/^106-[1-6]$/.test(u)) return 'W'+u; if(u==='W22前') return 'W22-A'; return u; }
+  function rowEnd(loc){ var m=/^(W0[1-8]|W10|W1[89])-(\d+|[A-Z])$/.exec(String(loc||'').toUpperCase()); if(!m||!ROWMAX[m[1]]) return ''; return (/^\d+$/.test(m[2])? +m[2]>=ROWMAX[m[1]] : m[2]>='B')? m[1] : ''; }
   function step(loc,d){ if(d>0 && rowEnd(loc)) return ''; var u=String(loc||'').toUpperCase(), L=/^(.*-)([A-Z])$/.exec(u); if(L){ var c=L[2].charCodeAt(0)+d; return c<65||c>90?'':L[1]+String.fromCharCode(c); } var m=/^(.*?)(\d+)$/.exec(u); if(!m) return ''; var n=+m[2]+d; if(n<0) return ''; var t=String(n); while(t.length<m[2].length) t='0'+t; return m[1]+t; }
   function defMulti(loc){ var u=String(loc||'').toUpperCase(), m=/^GC-(\d{4})$/.exec(u); if(/^NC-/.test(u)) return false; if(m && +m[1]>=1 && +m[1]<=639) return false; return true; }   /* NC、GC-0001~0639 一格一筆(使用者 2026-12-21) */
-  return {area:area,step:step,defMulti:defMulti,rowEnd:rowEnd};
+  return {area:area,step:step,defMulti:defMulti,rowEnd:rowEnd,normLoc:normLoc};
 })();
 /* 批號防呆：同 R55 規則，RT2 舊批號 KE017 例外（使用者 2026-12-19） */
 var RL={lotErr:function(t){ t=String(t||'').trim().toUpperCase(); if(t==='KE017') return ''; return R55.lotErr(t); },
@@ -3464,14 +3478,14 @@ var $=function(id){ return document.getElementById(id); };
 var KEY='rt2mobile.v1';
 /* 入庫事由預設三項(v1.6.2) */
 var IN_REASONS=['新購WAFER','調撥','PCD取消','帳務調整'];
-var cfg={ls:null,rk:'cab',beep:true,vib:true,wake:true,res:'hi',cam:'',wframe:'W',dev:'',seq:0,mode:'inner',sub:'in',inReason:'新購WAFER',reasons:[],lastLoc:'',locPre:'NC-,GC-,W,U11,106-,2F-',active:'',rcvSent:{}};
-var D={inRecs:[],orders:[],mvRecs:[],cntRecs:[]}, noStore=false;
+var cfg={ls:null,rk:'cab',rIn:'新購WAFER',rOut:'帳務調整',rRs:{},lg:null,op:null,beep:true,vib:true,wake:true,res:'hi',cam:'',wframe:'W',dev:'',seq:0,mode:'inner',sub:'in',inReason:'新購WAFER',reasons:[],lastLoc:'',locPre:'NC-,GC-,W,U11,106-,2F-',active:'',rcvSent:{}};
+var D={inRecs:[],orders:[],mvRecs:[],cntRecs:[],rIn:[],rOut:[],rMv:[]}, noStore=false;
 function load(){
   try{
     var o=JSON.parse(localStorage.getItem(KEY)||'null'); if(!o) return;
     if(o.cfg) for(var k in cfg) if(k in o.cfg) cfg[k]=o.cfg[k];
-    D.inRecs=o.inRecs||[]; D.orders=o.orders||[]; D.mvRecs=o.mvRecs||[]; D.cntRecs=o.cntRecs||[];
-    cfg.locPre='NC-,GC-,W,U11,106-,2F-';
+    D.inRecs=o.inRecs||[]; D.orders=o.orders||[]; D.mvRecs=o.mvRecs||[]; D.cntRecs=o.cntRecs||[]; D.rIn=o.rIn||[]; D.rOut=o.rOut||[]; D.rMv=o.rMv||[];
+    cfg.locPre='NC-,GC-,W,U11,106-,W106-,2F-';
     if(cfg.sub==='kgd') cfg.sub='cnt';
     /* v1.5.0 全部資料一律大寫（使用者 2026-12-10） */
     var U=function(v){ return String(v==null?'':v).replace(/[\uFF01-\uFF5E]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); }).toUpperCase(); };
@@ -3480,7 +3494,7 @@ function load(){
   }catch(e){}
 }
 function save(){
-  try{ localStorage.setItem(KEY,JSON.stringify({cfg:cfg,inRecs:D.inRecs,orders:D.orders,mvRecs:D.mvRecs,cntRecs:D.cntRecs})); }
+  try{ localStorage.setItem(KEY,JSON.stringify({cfg:cfg,inRecs:D.inRecs,orders:D.orders,mvRecs:D.mvRecs,cntRecs:D.cntRecs,rIn:D.rIn,rOut:D.rOut,rMv:D.rMv})); }
   catch(e){ if(!noStore){ noStore=true; toast('這個瀏覽器無法暫存資料,請盡快傳回電腦','warn',true); } }
 }
 
@@ -3602,8 +3616,9 @@ var orderCol={id:'',n:0,parts:{}};
 /* ================= 刷完暫停（使用者 2026-12-10：刷完儲位或標籤都暫停，按「下一步」才讀，避免誤刷） ================= */
 var gate=true, gateT=0;
 function pauseRead(){ gate=true; clearTimeout(gateT); }
-function locStep(){ return (mode==='in' && IC.stage==='loc') || ((mode==='mv'||mode==='cnt') && LS[mode].wait); }
+function locStep(){ if(OPS[mode]) return opLocStep(); return (mode==='in' && IC.stage==='loc') || ((mode==='mv'||mode==='cnt') && LS[mode].wait); }
 function goRead(){
+  if(OPS[mode] && opOld().length){ opGuard(); return; }
   if(mode==='in' && oldIn().length){ guardIn(); return; }
   if(mode==='ship' && oldDone().length){ guardShip(); return; }
   if((mode==='mv'||mode==='cnt') && oldSess(mode).length){ guardSess(); return; }
@@ -3683,6 +3698,7 @@ function reasonOpts(){
   $('inReason').innerHTML=h+'<option value="__new">＋ 其他事由…</option>';
 }
 $('inReason').onchange=function(){
+  if(OPS[mode]){ opReasonChange(this); return; }
   if(this.value==='__new'){ var prev=cfg.inReason; reasonOpts();
     ask({title:'新增入庫事由',desc:'例如:退回入庫、RT2 轉入',input:'',ph:'事由',ok:'使用'},function(how,v){ v=String(v||'').trim(); if(how==='ok' && v){ cfg.inReason=v; if(cfg.reasons.indexOf(v)<0){ cfg.reasons.unshift(v); cfg.reasons=cfg.reasons.slice(0,8); } } else cfg.inReason=prev; save(); reasonOpts(); });
     return; }
@@ -3986,7 +4002,7 @@ function sessAdd(lot,wf,src){
 /* RT2 盤點：設定儲位、門外儲位核對、這格多筆、下一格、空格、改回上一格 */
 /* 移動櫃／固定架模式(使用者 2026-12-22):固定架不顯示 這格多筆／下一格／空格,換格直接刷儲位條碼;一格一筆/多筆照儲位設定 */
 function isRack(){ return cfg.rk==='rack'; }
-function renderMode(){ var b=$('cMode'); if(!b) return; b.textContent=isRack()?'固定架':'移動櫃'; b.classList.toggle('rack',isRack()); }
+function renderMode(){ var b=$('cMode'); if(!b) return; b.classList.remove('hide'); b.textContent=isRack()?'固定架':'移動櫃'; b.classList.toggle('rack',isRack()); }
 function setRack(on){ cfg.rk=on?'rack':'cab'; save(); renderMode(); renderScan(); }
 function locVd(){ var S=LS.cnt; return S.multi?(isRack()?'一格多筆:這格刷完按「完成，刷下一格」,或直接刷下一格的儲位條碼':'一格多筆:刷完檢查下方清單,按「完成，刷下一格」'):'一格一筆:刷完一張自動換下一格;空的格子按「空格」'; }
 /* 刷到的儲位和模式不合 → 問要不要切換(GC-0640 以後、GC-000A~D 不問) */
@@ -3998,10 +4014,11 @@ function modeCheck(loc){
 $('cMode').onclick=function(){ setRack(!isRack()); setVd('ok','切換到'+(isRack()?'固定架':'移動櫃'),isRack()?'不顯示 這格多筆／下一格／空格;換格直接刷儲位條碼':'顯示 這格多筆／下一格／空格'); renderScan(); };
 if($('btnManual') && $('cntBtns')) $('cntBtns').appendChild($('btnManual'));   /* 手動 移到下排最右 */
 function cntSetLoc(loc,why){
-  var S=LS.cnt; S.loc=up(loc); S.wait=false; S.multi=RT2L.defMulti(S.loc); save(); cur={lot:null,wf:null,t:0}; pauseRead();
+  var S=LS.cnt; S.loc=RT2L.normLoc(up(loc)); S.wait=false; S.multi=RT2L.defMulti(S.loc); save(); cur={lot:null,wf:null,t:0}; pauseRead();
   setVd('ok','儲位 '+S.loc,locVd()); beep('part'); flash(); renderScan(); modeCheck(S.loc);
 }
 function cntDoorLoc(loc){
+  loc=RT2L.normLoc(loc);
   var S=LS.cnt; loc=up(loc); pauseRead();
   if(loc===S.loc){ setVd('ok','儲位核對正確 · '+loc,'接著刷這一格的標籤'); beep('ok'); renderScan(); return; }
   var was=S.loc, same=RT2L.area(was) && RT2L.area(was)===RT2L.area(loc); S.loc=loc; S.multi=RT2L.defMulti(loc); save(); cur={lot:null,wf:null,t:0};
@@ -4162,12 +4179,14 @@ function setVd(cls,b,s){ vdS={cls:cls,b:b,s:s||''}; }
 function flash(){ var f=$('frame'); f.classList.add('hit'); setTimeout(function(){ f.classList.remove('hit'); },350); }
 function row(k,v,cls,full){ return '<div class="wRow '+cls+(full?' full':'')+'"><span class="k">'+k+'</span><span class="v">'+(v===null||v===''?'—':esc(v))+'</span><span class="s">'+(v===null||v===''||cls==='tgt'?'':'✓')+'</span></div>'; }
 function navCount(){
+  if(OPS[mode]) return opCount();
   if(mode==='in') return {n:D.inRecs.length,l:'筆未傳回',old:oldIn().length};
   if(mode==='mv'||mode==='cnt') return {n:recsOf(mode).length,l:'筆未傳回',old:oldSess(mode).length};
   return {n:doneOrders().length,l:'家待傳回',old:oldDone().length};
 }
 function setBtn(id,label,cls){ var b=$(id); b.lastChild.textContent=label; b.lastChild.style.fontSize=(id==='btnMain' && label.length>4)?(label.length>6?'.72em':'.82em'):''; b.className='ib'+(id==='btnMain'?' nx':id==='btnAlt'?' alt':'')+(cls?' '+cls:''); }
 function stepWord(){
+  if(OPS[mode]) return opStepWord();
   if(mode==='in') return IC.stage==='loc'?'刷讀儲位':'刷讀標籤';
   if(mode==='mv'||mode==='cnt') return LS[mode].wait?'刷讀儲位':'刷讀標籤';
   return activeOrder()?'刷讀標籤':'刷讀出貨單 QR';
@@ -4176,6 +4195,7 @@ function stepWord(){
 var camErr='';
 function autoCam(){
   if(running||starting||cfg.mode==='recv') return;
+  if(OPS[mode] && opOld().length) return;
   if((mode==='in' && oldIn().length) || (mode==='ship' && oldDone().length) || ((mode==='mv'||mode==='cnt') && oldSess(mode).length)) return;
   wantCam=true; startCam();
 }
@@ -4183,7 +4203,8 @@ function renderScan(){
   $('hDev').textContent=devName();
   var sess=mode==='mv'||mode==='cnt', reading=running && !gate, h='', t='', sub='', nc=navCount();
   $('cReason').classList.toggle('hide',mode!=='in'); $('cReasonV').textContent=cfg.inReason||'';
-  if(mode==='in'){
+  if(OPS[mode]){ var o5=opView(reading); h=o5.h; t=o5.t; sub=o5.sub; }
+  else if(mode==='in'){
     var st=IC.stage;
     h=row('ITEM NO',IC.m,IC.m?'ok':(st==='label'?'tgt':'miss'))+row('LOT NO',IC.b,IC.b?'ok':(st==='label'?'tgt':'miss'))+row('WF ID',IC.wf?wfShow(IC.wf):null,IC.wf?'ok':(st==='label'?'tgt':'miss'));
     if(st==='loc') h=row('儲位',reading?'讀取中…':'對準儲位後按下一步','tgt')+h;
@@ -4231,6 +4252,7 @@ $('btnPause').onclick=function(){
 };
 $('btnRecam').onclick=function(e){ e.stopPropagation(); camErr=''; wantCam=true; startCam(); syncMain(); };
 $('btnAlt').onclick=function(){
+  if(OPS[mode]){ opAlt(); return; }
   if(mode==='mv'||mode==='cnt'){ if(!LS[mode].wait) nextLoc(); return; }
   if(mode==='in'){
     if(IC.stage==='loc' && cfg.lastLoc){ saveIn(cfg.lastLoc,'reuse'); return; }
@@ -4239,8 +4261,8 @@ $('btnAlt').onclick=function(){
   }
   if(activeOrder()) openFinish();
 };
-function openList(){ if(mode==='in') openInList(); else if(mode==='mv'||mode==='cnt') openSessList(); else openShipList(); }
-function sendBack(){ if(mode==='in') showInReturn(); else if(mode==='mv'||mode==='cnt') showSessReturn(mode); else showShipReturn(); }
+function openList(){ if(OPS[mode]){ opOpenList(); return; } if(mode==='in') openInList(); else if(mode==='mv'||mode==='cnt') openSessList(); else openShipList(); }
+function sendBack(){ if(OPS[mode]){ opReturn(mode); return; } if(mode==='in') showInReturn(); else if(mode==='mv'||mode==='cnt') showSessReturn(mode); else showShipReturn(); }
 Array.prototype.forEach.call(document.querySelectorAll('#bnav button'),function(b){ b.onclick=function(){
   var v=b.getAttribute('data-v'); if(v==='scan') return;
   if(running) stopCam(); pauseRead(); renderScan();
@@ -4248,7 +4270,7 @@ Array.prototype.forEach.call(document.querySelectorAll('#bnav button'),function(
 }; });
 
 /* 手動輸入 */
-function sheet(on){ $('sheet').classList.toggle('on',on); if(on){ $('sheetErr').textContent=''; ['mItem','mLot','mWf','mLoc'].forEach(function(id){ $(id).value=''; }); if(mode==='in'){ $('mItem').value=IC.m||''; $('mLot').value=IC.b||''; $('mWf').value=IC.wf||''; }
+function sheet(on){ $('sheet').classList.toggle('on',on); $('mQtyL').classList.toggle('hide',!OPS[mode]); if(on && OPS[mode]){ $('sheetErr').textContent=''; opSheet(); return; } if(on){ $('sheetErr').textContent=''; ['mItem','mLot','mWf','mLoc'].forEach(function(id){ $(id).value=''; }); if(mode==='in'){ $('mItem').value=IC.m||''; $('mLot').value=IC.b||''; $('mWf').value=IC.wf||''; }
   var sw=(mode==='mv'||mode==='cnt') && LS[mode].wait; $('mLot').parentNode.classList.toggle('hide',sw); $('mWf').parentNode.classList.toggle('hide',sw);
   setTimeout(function(){ (sw?$('mLoc'):(mode==='in'&&!IC.m?$('mItem'):$('mLot'))).focus(); },60); } }
 /* v6.17.0 出貨核對：標籤讀不到 → 選那一筆 → 大字對照 出貨廠商／料號／批號／數量／刻號 → 相符就算核對完成（傳回電腦帶「人工核對」） */
@@ -4272,14 +4294,16 @@ function shipManualPick(){
   var box=document.querySelector('#askDesc .mvl');
   if(box) box.onclick=function(e){ var b=e.target.closest&&e.target.closest('button[data-b]'); if(!b) return; mvPick=o.items.filter(function(x){ return x.b===b.getAttribute('data-b') && x.k===b.getAttribute('data-k') && x.st!=='ok'; })[0]||null; askEnd('pick'); };
 }
-$('btnManual').onclick=function(){ if(mode==='ship' && activeOrder()){ if(oldDone().length){ guardShip(); return; } shipManualPick(); return; } if(mode==='in' && oldIn().length){ guardIn(); return; } if((mode==='mv'||mode==='cnt') && oldSess(mode).length){ guardSess(); return; } sheet(true); };
+$('btnManual').onclick=function(){ if(OPS[mode]){ if(opOld().length){ opGuard(); return; } sheet(true); return; } if(mode==='ship' && activeOrder()){ if(oldDone().length){ guardShip(); return; } shipManualPick(); return; } if(mode==='in' && oldIn().length){ guardIn(); return; } if((mode==='mv'||mode==='cnt') && oldSess(mode).length){ guardSess(); return; } sheet(true); };
 $('mCancel').onclick=function(){ sheet(false); };
 $('sheet').addEventListener('click',function(e){ if(e.target===this) sheet(false); });
-['mItem','mLot','mWf'].forEach(function(id,i,a){ $(id).addEventListener('keydown',function(e){ if(e.key!=='Enter') return; e.preventDefault(); var nx=mode==='in'?['mLot','mWf','mLoc'][i]:(id==='mLot'?'mWf':null); if(nx) $(nx).focus(); else $('mOk').click(); }); });
+['mItem','mLot','mWf'].forEach(function(id,i,a){ $(id).addEventListener('keydown',function(e){ if(e.key!=='Enter') return; e.preventDefault(); var nx=OPS[mode]?({mItem:'mLot',mLot:'mQty',mWf:null})[id]:(mode==='in'?['mLot','mWf','mLoc'][i]:(id==='mLot'?'mWf':null)); if(nx) $(nx).focus(); else $('mOk').click(); }); });
 $('mLoc').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); $('mOk').click(); } });
+$('mQty').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); $('mWf').focus(); } });
 $('mOk').onclick=function(){
+  if(OPS[mode]){ opManualOk(); return; }
   if((mode==='mv'||mode==='cnt') && LS[mode].wait){
-    var lc=up($('mLoc').value); if(!looksLoc(lc)){ $('sheetErr').textContent='不是 RT2 的合法儲位(例 NC-0537、GC-0122、W03-A、106-2)。'; return; }
+    var lc=up($('mLoc').value); if(!looksLoc(lc)){ $('sheetErr').textContent='不是 RT2 的合法儲位(例 NC-0537、GC-0122、W04-A、W106-2)。'; return; }
     sheet(false); cntSetLoc(lc,'manual'); return;
   }
   var l=up($('mLot').value), w=wfNorm($('mWf').value);
@@ -4298,6 +4322,373 @@ $('mOk').onclick=function(){
   if(mode==='mv'||mode==='cnt'){ last={lot:'',wf:''}; sessAdd(l,w,'manual'); return; }
   shipJudge(l,w);
 };
+
+/* ================= RT2 手機：入庫／出庫／移位（v1.4.0，使用者 2026-12-27） =================
+   入庫：選事由 → 刷儲位 → 刷標籤（STOCK NO、LOT NO、QTY、WF ID 一次讀，ITEM NO 不收：兩個料號取長的）→ 換格就刷新儲位
+   出庫：選事由 → 刷標籤（不用刷儲位，電腦依批號＋刻號扣帳；標籤只有部分刻號就只扣那幾片）
+   移位：刷新儲位 → 刷要搬過去的標籤 × n → 改儲位 → …
+   防呆和電腦相同：批號規則（KE017 例外）、QTY＝刻號片數、刻號格式、同一張這次刷過；所有輸入轉大寫
+   儲位：520W 合法儲位內建（電腦「臨時儲位」卡片可出 QR 更新）；不合法 → 問要不要開儲位清單，或當「臨時儲位」照收
+   傳回：QR（RJ1 入庫／RO1 出庫／RV1 移位），每筆帶編號，電腦收過的編號不會再寫；備案 .txt
+   換日：已經出過 QR 的直接清掉；還沒傳回的先提醒 */
+var OPS={in:1,out:1,mv:1};
+var OPN={in:'入庫',out:'出庫',mv:'移位'};
+var OPK={in:['RJ','J1'],out:['RO','O1'],mv:['RV','V1']};
+var R_IN=['新購WAFER','退回入庫','庫位調撥','帳務調整'], R_OUT=['帳務調整','庫位調撥','手動出貨'];
+var LEGAL_DEF=[{"t": "eq", "a": "W02-1", "area": "A 區"}, {"t": "eq", "a": "W02-2", "area": "A 區"}, {"t": "eq", "a": "W02-3", "area": "A 區"}, {"t": "eq", "a": "W03-1", "area": "A 區"}, {"t": "eq", "a": "W03-2", "area": "A 區"}, {"t": "eq", "a": "W03-3", "area": "A 區"}, {"t": "eq", "a": "W04-1", "area": "A 區"}, {"t": "eq", "a": "W04-2", "area": "A 區"}, {"t": "eq", "a": "W04-3", "area": "A 區"}, {"t": "eq", "a": "W05-1", "area": "A 區"}, {"t": "eq", "a": "W05-2", "area": "A 區"}, {"t": "eq", "a": "W05-3", "area": "A 區"}, {"t": "eq", "a": "W06-1", "area": "A 區"}, {"t": "eq", "a": "W06-2", "area": "A 區"}, {"t": "eq", "a": "W06-3", "area": "A 區"}, {"t": "eq", "a": "W06-4", "area": "A 區"}, {"t": "eq", "a": "W07-1", "area": "A 區"}, {"t": "eq", "a": "W07-2", "area": "A 區"}, {"t": "eq", "a": "W07-3", "area": "A 區"}, {"t": "eq", "a": "W07-4", "area": "A 區"}, {"t": "eq", "a": "W08-1", "area": "A 區"}, {"t": "eq", "a": "W08-2", "area": "A 區"}, {"t": "eq", "a": "W08-3", "area": "A 區"}, {"t": "eq", "a": "W08-4", "area": "A 區"}, {"t": "eq", "a": "W04-A", "area": "A 區"}, {"t": "eq", "a": "W04-B", "area": "A 區"}, {"t": "eq", "a": "W05-A", "area": "A 區"}, {"t": "eq", "a": "W05-B", "area": "A 區"}, {"t": "eq", "a": "W07-A", "area": "A 區"}, {"t": "eq", "a": "W07-B", "area": "A 區"}, {"t": "eq", "a": "W10-A", "area": "A 區"}, {"t": "eq", "a": "W10-B", "area": "A 區"}, {"t": "eq", "a": "W18-1", "area": "A 區"}, {"t": "eq", "a": "W18-2", "area": "A 區"}, {"t": "eq", "a": "W18-3", "area": "A 區"}, {"t": "eq", "a": "W18-4", "area": "A 區"}, {"t": "eq", "a": "W18-A", "area": "A 區"}, {"t": "eq", "a": "W18-B", "area": "A 區"}, {"t": "eq", "a": "W19-1", "area": "A 區"}, {"t": "eq", "a": "W19-2", "area": "A 區"}, {"t": "eq", "a": "W19-3", "area": "A 區"}, {"t": "eq", "a": "W19-4", "area": "A 區"}, {"t": "eq", "a": "W22-A", "area": "A 區"}, {"t": "eq", "a": "W26-5", "area": "A 區"}, {"t": "eq", "a": "W50", "area": "B 區"}, {"t": "eq", "a": "W51", "area": "B 區"}, {"t": "eq", "a": "W53", "area": "B 區"}, {"t": "eq", "a": "W54", "area": "B 區"}, {"t": "eq", "a": "W56", "area": "C 區"}, {"t": "eq", "a": "W57", "area": "C 區"}, {"t": "eq", "a": "W58", "area": "C 區"}, {"t": "eq", "a": "W59", "area": "C 區"}, {"t": "eq", "a": "W60", "area": "C 區"}, {"t": "rng", "a": "GC-0676", "b": "GC-0697", "area": "C 區"}, {"t": "eq", "a": "W106-1", "area": "D 區"}, {"t": "eq", "a": "W106-2", "area": "D 區"}, {"t": "eq", "a": "W106-3", "area": "D 區"}, {"t": "eq", "a": "W106-4", "area": "D 區"}, {"t": "eq", "a": "W106-5", "area": "D 區"}, {"t": "eq", "a": "W106-6", "area": "D 區"}, {"t": "eq", "a": "GC-000A", "area": "其他"}, {"t": "eq", "a": "GC-000B", "area": "其他"}, {"t": "eq", "a": "GC-000C", "area": "其他"}, {"t": "eq", "a": "GC-000D", "area": "其他"}, {"t": "rng", "a": "NC-0001", "b": "NC-0110", "area": "移動架 1", "wf": true}, {"t": "rng", "a": "NC-0111", "b": "NC-0220", "area": "移動架 2", "wf": true}, {"t": "rng", "a": "NC-0221", "b": "NC-0330", "area": "移動架 3", "wf": true}, {"t": "rng", "a": "NC-0331", "b": "NC-0440", "area": "移動架 4", "wf": true}, {"t": "rng", "a": "NC-0441", "b": "NC-0550", "area": "移動架 5", "wf": true}, {"t": "rng", "a": "NC-0551", "b": "NC-0660", "area": "移動架 6", "wf": true}, {"t": "rng", "a": "NC-0661", "b": "NC-0770", "area": "移動架 7", "wf": true}, {"t": "rng", "a": "NC-0771", "b": "NC-0880", "area": "移動架 8", "wf": true}, {"t": "rng", "a": "NC-0881", "b": "NC-0990", "area": "移動架 9", "wf": true}, {"t": "rng", "a": "NC-0991", "b": "NC-1100", "area": "移動架 10", "wf": true}, {"t": "rng", "a": "NC-1101", "b": "NC-1210", "area": "移動架 11"}, {"t": "rng", "a": "NC-1211", "b": "NC-1375", "area": "移動架 12", "wf": true}, {"t": "rng", "a": "NC-1376", "b": "NC-1606", "area": "移動架 13", "wf": true}, {"t": "rng", "a": "NC-1607", "b": "NC-1837", "area": "移動架 14", "wf": true}, {"t": "rng", "a": "NC-1838", "b": "NC-2068", "area": "移動架 15"}, {"t": "rng", "a": "NC-2069", "b": "NC-2299", "area": "移動架 16"}, {"t": "rng", "a": "GC-0001", "b": "GC-0130", "area": "移動架 17", "wf": true}, {"t": "rng", "a": "GC-0131", "b": "GC-0240", "area": "移動架 18", "wf": true}, {"t": "rng", "a": "GC-0241", "b": "GC-0385", "area": "移動架 19", "wf": true}, {"t": "rng", "a": "GC-0386", "b": "GC-0529", "area": "移動架 20", "wf": true}, {"t": "rng", "a": "GC-0530", "b": "GC-0639", "area": "移動架 21", "wf": true}, {"t": "eq", "a": "W01-1", "area": "A 區", "wf": true}, {"t": "eq", "a": "W01-2", "area": "A 區", "wf": true}, {"t": "eq", "a": "W52", "area": "B 區", "wf": true}, {"t": "eq", "a": "U11", "area": "C 區", "wf": true}, {"t": "rng", "a": "GC-0640", "b": "GC-0675", "area": "C 區", "wf": true}];
+var OP={in:{loc:'',wait:true,pend:false},mv:{loc:'',wait:true,pend:false}};
+function opRecs(m){ m=m||mode; return m==='in'?D.rIn:m==='out'?D.rOut:D.rMv; }
+function opSetRecs(m,a){ if(m==='in') D.rIn=a; else if(m==='out') D.rOut=a; else D.rMv=a; }
+function opOld(m){ var d=today(); return opRecs(m).filter(function(r){ return String(r.t).slice(0,10)<d; }); }
+/* ---------- 520W 合法儲位 ---------- */
+var L5=(function(){
+  function rules(){ return (cfg.lg && cfg.lg.rules && cfg.lg.rules.length)?cfg.lg.rules:LEGAL_DEF; }
+  function sp(s){ var m=/^(.*?)(\d+)$/.exec(s); return m?[m[1],m[2]]:null; }
+  function hit(r,u){
+    if(r.t==='eq') return u===r.a;
+    if(r.t==='pre') return u.indexOf(r.a)===0;
+    var a=sp(r.a), b=sp(r.b), x=sp(u); if(!a||!b||!x) return false;
+    return x[0]===a[0] && x[1].length===a[1].length && +x[1]>=+a[1] && +x[1]<=+b[1];
+  }
+  function info(u){ u=up(u); var rs=rules(); for(var i=0;i<rs.length;i++) if(hit(rs[i],u)) return rs[i]; return null; }
+  function ok(u){ var i=info(u); return !!i && !i.wf; }
+  /* 清單：依區分組，同一排合併成一行（W02 1 2 3），範圍寫起訖（NC-1101~1210） */
+  function groups(){
+    var ar=[], at={};
+    rules().forEach(function(r){ if(r.wf) return; var k=r.area||'其他'; if(!at[k]){ at[k]={area:k,rows:[],rk:{}}; ar.push(at[k]); } var g=at[k];
+      if(r.t==='rng'){ g.rows.push({rng:r.a+'~'+r.b.replace(/^.*?(\d+)$/,'$1')}); return; }
+      if(r.t==='pre'){ g.rows.push({rng:r.a+'…(開頭)'}); return; }
+      var m=/^(.*)-([^-]+)$/.exec(r.a), p=m?m[1]:r.a, s=m?m[2]:'';
+      if(!g.rk[p]){ g.rk[p]={p:p,s:[]}; g.rows.push(g.rk[p]); } g.rk[p].s.push({s:s,a:r.a});
+    });
+    return ar;
+  }
+  /* 相近的合法儲位（些微差異時給建議）：O→0、走道→-A/B、前→-A、106-→W106-、NC123→NC-0123、W2-1→W02-1、同一排、差一個字 */
+  function ed1(a,b){ if(Math.abs(a.length-b.length)>1) return false; var i=0,j=0,d=0; while(i<a.length&&j<b.length){ if(a[i]===b[j]){i++;j++;continue;} if(++d>1) return false; if(a.length>b.length) i++; else if(b.length>a.length) j++; else {i++;j++;} } return d+(a.length-i)+(b.length-j)<=1; }
+  function suggest(u){
+    u=up(u); var V=[u,u.replace(/O/g,'0')], out=[], add=function(x){ if(ok(x) && out.indexOf(x)<0) out.push(x); };
+    V.slice().forEach(function(v){ V.push(v.replace(/^(?=106-)/,'W'), v.replace(/走道/g,'-').replace(/前$/,'-A').replace(/-+/g,'-').replace(/-$/,''), v.replace(/^([A-Z]+)(\d)/,'$1-$2')); });
+    V.slice().forEach(function(v){ var m=/^([A-Z]{2})-?(\d{1,4})$/.exec(v); if(m) V.push(m[1]+'-'+('0000'+m[2]).slice(-4)); if(/^W\d(?!\d)/.test(v)) V.push(v.replace(/^W(\d)/,'W0$1')); });
+    var aw=/^(W\d+)走道/.exec(u); if(aw){ add(aw[1]+'-A'); add(aw[1]+'-B'); }
+    V.forEach(add);
+    var eqs=rules().filter(function(r){ return r.t==='eq' && !r.wf; }).map(function(r){ return r.a; });
+    var fam=V.map(function(v){ return v.split('-')[0]; });
+    eqs.forEach(function(a){ if(fam.indexOf(a.split('-')[0])>=0) add(a); });
+    if(!out.length) eqs.forEach(function(a){ if(ed1(a,u)) add(a); });
+    return out.slice(0,10);
+  }
+  return {info:info,ok:ok,groups:groups,rules:rules,suggest:suggest};
+})();
+function lgNote(){ var e=$('lgMsg'); if(e) e.textContent='520W 合法儲位:'+(cfg.lg?'電腦 '+cfg.lg.at+' 更新的清單':'內建清單(2026-12-27)')+',共 '+L5.rules().filter(function(r){ return !r.wf; }).length+' 項'; }
+function isLocCode(u){ var n=RT2L.normLoc(u); return !!(L5.info(n) || RT2L.area(n) || /^(1[0-9]|2[01])-\d{1,2}[A-Z]$/.test(n)); }   /* 16-2B：舊寫法也當儲位，跳提示 */
+/* 電腦出的「合法儲位」QR（RL1:i/n:id:資料）：G1|時間 → e|儲位|區|w　r|起|訖|區|w */
+var lgCol={id:'',n:0,parts:{}};
+function legalQR(t){
+  var m=/^RL1:(\d+)\/(\d+):([0-9A-Z]+):(.+)$/.exec(t); if(!m) return;
+  if(lgCol.id!==m[3]) lgCol={id:m[3],n:+m[2],parts:{}};
+  if(lgCol.parts[m[1]]) return;
+  unzip(b45dec(m[4])).then(function(txt){
+    lgCol.parts[m[1]]=txt.split('\n'); var got=Object.keys(lgCol.parts).length;
+    if(got<lgCol.n){ beep('tick'); toast('合法儲位 QR 已讀 '+got+'/'+lgCol.n+' 張','');  return; }
+    var rs=[], head='';
+    for(var i=1;i<=lgCol.n;i++){ var ls=lgCol.parts[i]; head=head||ls[0]; ls.slice(1).forEach(function(l){ var f=l.split('|'); if(f[0]==='e') rs.push({t:'eq',a:f[1],area:f[2],wf:f[3]==='w'}); else if(f[0]==='p') rs.push({t:'pre',a:f[1],area:f[2],wf:f[3]==='w'}); else if(f[0]==='r') rs.push({t:'rng',a:f[1],b:f[2],area:f[3],wf:f[4]==='w'}); }); }
+    lgCol={id:'',n:0,parts:{}};
+    if(!rs.length) return;
+    cfg.lg={at:String(head.split('|')[1]||stamp()),rules:rs}; save(); lgNote(); pauseRead(); beep('ok');
+    setVd('ok','合法儲位已更新（'+rs.filter(function(r){ return !r.wf; }).length+' 項）','電腦 '+cfg.lg.at+' 的清單'); renderScan();
+  }).catch(function(){ toast('合法儲位 QR 讀不出來,請再對準一次','bad'); });
+}
+/* ---------- 事由 ---------- */
+function opReasonKey(){ return mode==='out'?'rOut':'rIn'; }
+function opReasons(){ var base=mode==='out'?R_OUT:R_IN, ex=(cfg.rRs&&cfg.rRs[mode])||[]; return base.concat(ex.filter(function(x){ return base.indexOf(x)<0; })); }
+function opReasonOpts(){
+  var cur=cfg[opReasonKey()], h='', seen={};
+  opReasons().forEach(function(x){ if(!seen[x]){ seen[x]=1; h+='<option'+(x===cur?' selected':'')+'>'+esc(x)+'</option>'; } });
+  if(cur && !seen[cur]) h+='<option selected>'+esc(cur)+'</option>';
+  $('inReason').innerHTML=h+'<option value="__new">＋ 其他事由…</option>';
+}
+function opReasonChange(sel){
+  var k=opReasonKey();
+  if(sel.value==='__new'){ opReasonOpts();
+    ask({title:'新增'+OPN[mode]+'事由',desc:'例如:'+(mode==='out'?'退回廠商':'RT2 轉入'),input:'',ph:'事由',ok:'使用'},function(how,v){
+      v=up(v); if(how==='ok' && v){ cfg[k]=v; cfg.rRs=cfg.rRs||{}; var a=cfg.rRs[mode]||[]; if(a.indexOf(v)<0) a.unshift(v); cfg.rRs[mode]=a.slice(0,8); save(); }
+      opReasonOpts(); renderScan(); });
+    return; }
+  cfg[k]=sel.value; save(); toast('事由:'+cfg[k],'ok'); renderScan();
+}
+/* ---------- 儲位 ---------- */
+function opSetLoc(u,src){
+  var S=OP[mode]; u=RT2L.normLoc(up(u)); pauseRead();
+  if(L5.ok(u)){ S.loc=u; S.wait=false; S.pend=false; cfg.op=OP; save(); LB=lbNew(); setVd('ok','儲位 '+u,'對準這一格的標籤後按「刷讀標籤」;換格子直接刷新儲位'); beep('part'); flash(); renderScan(); return; }
+  beep('bad'); var inf=L5.info(u), sg=L5.suggest(u), old=/^(11|15|16)-\d{1,2}[A-Z]?$/.exec(u);
+  var near=sg.length?'<div style="margin:6px 0 2px;font-weight:700">是不是要用這些?點一下就換:</div><div class="lgl lgS"><div class="lgR">'+sg.map(function(x){ return '<button type="button" data-lg="'+esc(x)+'">'+esc(x)+'</button>'; }).join('')+'</div></div>':'';
+  ask({title:'⛔ '+u+(inf?' 是 WF 的儲位,不能放 520W':' 不是 520W 合法儲位'),desc:near+(old?'<div style="margin-top:6px">'+esc(u)+' 是舊寫法:請刷格子上的 NC 條碼。</div>':'')+'<div style="margin-top:6px">也可以打開儲位清單找。</div><small>夜班爆量、沒有合適的格子時,可以先當「臨時儲位」照收,之後由管理者在電腦一次指定。</small>',ok:'打開儲位清單',alt:'當臨時儲位',cancel:'重刷'},function(how){
+    if(how==='pick' && lgPick){ var p=lgPick; lgPick=null; opSetLoc(p,'list'); return; }
+    if(how==='ok'){ setTimeout(function(){ opLegalList(u); },60); return; }
+    if(how==='alt'){ S.loc=u; S.wait=false; S.pend=true; cfg.op=OP; save(); LB=lbNew(); setVd('warn','臨時儲位 '+u,'照收;電腦會列在「臨時儲位」,之後再指定'); beep('part'); renderScan(); return; }
+    setVd('warn','沒有換儲位','對準合法的儲位條碼後按「刷讀儲位」,或按「手動」'); renderScan();
+  });
+  var sb=document.querySelector('#askDesc .lgS'); if(sb) sb.onclick=function(e){ var b=e.target.closest&&e.target.closest('button[data-lg]'); if(!b) return; lgPick=b.getAttribute('data-lg'); askEnd('pick'); };
+}
+function opLegalList(bad){
+  var h='<div class="lgl">';
+  L5.groups().forEach(function(g){
+    h+='<div class="lgA">'+esc(g.area)+'</div>';
+    g.rows.forEach(function(r){
+      if(r.rng){ h+='<div class="lgR"><span>'+esc(r.rng)+'</span><small>刷條碼或手動輸入</small></div>'; return; }
+      if(r.s.length===1 && !r.s[0].s){ h+='<div class="lgR"><button type="button" data-lg="'+esc(r.s[0].a)+'">'+esc(r.p)+'</button></div>'; return; }
+      h+='<div class="lgR"><span>'+esc(r.p)+'</span>'+r.s.map(function(x){ return '<button type="button" data-lg="'+esc(x.a)+'">'+esc(x.s)+'</button>'; }).join('')+'</div>';
+    });
+  });
+  h+='</div>';
+  ask({title:'520W 儲位清單',desc:'點要放的那一格。'+h,ok:'重刷',cancel:false,alt:bad?'當臨時儲位':''},function(how){
+    if(how==='pick' && lgPick){ var p=lgPick; lgPick=null; opSetLoc(p,'list'); return; }
+    if(how==='alt' && bad){ var S=OP[mode]; S.loc=bad; S.wait=false; S.pend=true; cfg.op=OP; save(); LB=lbNew(); setVd('warn','臨時儲位 '+bad,'照收;電腦會列在「臨時儲位」,之後再指定'); renderScan(); return; }
+    setVd('warn','沒有換儲位','對準儲位條碼後按「刷讀儲位」'); renderScan();
+  });
+  var box=document.querySelector('#askDesc .lgl'); if(box) box.onclick=function(e){ var b=e.target.closest&&e.target.closest('button[data-lg]'); if(!b) return; lgPick=b.getAttribute('data-lg'); askEnd('pick'); };
+}
+var lgPick=null;
+/* ---------- 標籤 ---------- */
+function lbNew(){ return {m:[],b:null,k:null,nums:[],t:0,fin:0,hold:false,man:[]}; }
+var LB=lbNew(), opLast={key:'',t:0}, opFinT=0;
+function partOf(t){ return t.length>=6 && /[A-Z]/.test(t) && /^[A-Z0-9][A-Z0-9\-._\/]*$/.test(t) && !/^\d+$/.test(t); }
+function kerfOf(t){ var s=t.replace(/\./g,'/'); if(!/[\/;,~\-、]/.test(s)) return null; return wfList(s)?wfNorm(s):null; }
+/* QTY 和刻號：數字可能是 QTY 也可能是單片刻號（05）→ 用「QTY＝刻號片數」配對 */
+function lbResolve(){
+  var k=LB.k, q=null, n=LB.nums;
+  if(k){ var len=wfList(k).length; n.forEach(function(x){ if(+x===len) q=String(len); }); return {k:k,q:q,mis:!q && n.length?n[0]:''}; }
+  for(var i=0;i<n.length;i++) for(var j=0;j<n.length;j++){ if(i===j) continue; var kk=wfList(n[j]); if(kk && kk.length===+n[i] && n[j].length===2) return {k:n[j],q:String(+n[i]),mis:''}; }
+  if(mode!=='in' && n.length===1 && n[0].length===2 && wfList(n[0])) return {k:n[0],q:null,mis:''};   /* 出庫／移位：只有一個兩位數 → 單片刻號 */
+  return {k:null,q:null,mis:''};
+}
+function lbNeed(){ return mode==='in'?['m','b','q','k']:['b','k']; }   /* 出庫、移位只要批號＋刻號（片數照刻號算） */
+/* STOCK NO 比 ITEM NO 長（加字首字尾，例 L031-RL6900B、RL6900B-I）：讀到兩個時取包含另一個的那個；沒有包含關係取最長 */
+function lbPart(){ var a=LB.m.slice().sort(function(x,y){ return y.length-x.length; }); if(a.length<2) return a[0]||null;
+  for(var i=0;i<a.length;i++) for(var j=0;j<a.length;j++) if(i!==j && a[i].indexOf(a[j])>=0) return a[i];
+  return a[0]; }
+function opDets(dets){
+  if(opOld().length){ opGuard(); return; }
+  var now=Date.now(), locs=[], lots=[], badL=[], parts=[], kerfs=[], nums=[], S=OP[mode];
+  dets.forEach(function(d){
+    var t=up(d.text); if(!t) return;
+    if(d.two && /^RL1:/.test(t)){ legalQR(t); return; }
+    if(/^R[A-Z]1:\d+\/\d+:/.test(t)) return;
+    if(!d.two && isLocCode(t)){ locs.push(RT2L.normLoc(t)); return; }
+    var kf=kerfOf(t); if(kf){ kerfs.push(kf); return; }
+    if(d.two){ if(R55.pcs && R55.pcs(t)) kerfs.push(wfNorm(t)); return; }
+    if(/^\d{1,3}$/.test(t)){ nums.push(t); return; }
+    if(/^[A-Z0-9]{5}$/.test(t) && /[A-Z]/.test(t) && /\d/.test(t)){ if(RL.isLot(t)) lots.push(t); else badL.push(t); return; }
+    if(RL.lotLike(t) && !RL.isLot(t) && t.length===5){ badL.push(t); return; }
+    if(partOf(t)) parts.push(t);
+  });
+  var uniq=function(a){ return a.filter(function(x,i){ return a.indexOf(x)===i; }); };
+  locs=uniq(locs); lots=uniq(lots); kerfs=uniq(kerfs);
+  if(S){
+    if(S.wait){
+      if(locs.length){ if(locs.length>1){ cntPickLoc(locs,function(l){ opSetLoc(l,'scan'); }); return; } opSetLoc(locs[0],'scan'); return; }
+      if((lots.length||kerfs.length) && now-locWarnT>3000){ locWarnT=now; setVd('warn','請先刷儲位條碼','這張標籤要放哪一格,先刷儲位'); beep('bad'); renderScan(); }
+      return;
+    }
+    if(locs.length && !lots.length && !kerfs.length){ if(locs.length>1){ cntPickLoc(locs,function(l){ opSetLoc(l,'scan'); }); return; } if(locs[0]!==S.loc){ opSetLoc(locs[0],'scan'); } return; }
+  } else if(locs.length && !lots.length && now-locWarnT>4000){ locWarnT=now; toast('出庫不用刷儲位,直接刷標籤','warn'); }
+  if(lots.length>1 || kerfs.length>1){ if(now-locWarnT>2500){ locWarnT=now; toast('框裡有兩張標籤,請只對準一張','warn'); beep('part'); } LB=lbNew(); return; }
+  if(badLotGate(!!lots.length || !!(LB.b && now-LB.t<=2500), badL, now)) return;
+  var lot=lots[0]||null, kf2=kerfs[0]||null;
+  if(!lot && !kf2 && !nums.length && !parts.length) return;
+  if(LB.t && now-LB.t>2500 && !LB.hold) LB=lbNew();
+  if((lot && LB.b && LB.b!==lot) || (kf2 && LB.k && LB.k!==kf2)) LB=lbNew();   /* 換了一張 */
+  var key0=(lot||LB.b||'')+'|'+(kf2||LB.k||'');
+  if(opLast.key && key0===opLast.key && now-opLast.t<4000){ opLast.t=now; LB=lbNew(); return; }   /* 剛收的那張還在鏡頭前 */
+  var changed=false;
+  if(lot && !LB.b){ LB.b=lot; changed=true; }
+  if(kf2 && !LB.k){ LB.k=kf2; changed=true; }
+  nums.forEach(function(x){ if(LB.nums.indexOf(x)<0){ LB.nums.push(x); changed=true; } });
+  parts.forEach(function(x){ if(LB.m.indexOf(x)<0){ LB.m.push(x); changed=true; } });
+  LB.t=now;
+  var rv=lbResolve(), have={m:!!lbPart(),b:!!LB.b,q:!!rv.q,k:!!rv.k};
+  /* 有刻號也有數字，但數字都不是刻號片數 → 等一下確定沒有別的數字，就整張不收（QTY 和刻號不符） */
+  if(LB.b && LB.k && !rv.q && LB.nums.length && !LB.mis){ LB.mis=now; clearTimeout(opFinT); opFinT=setTimeout(function(){ var r2=lbResolve(); if(!LB.mis || r2.q || !LB.b) return; var bo={m:lbPart()||'',b:LB.b,q:LB.nums[0],k:LB.k,src:'scan'}; opLast={key:LB.b+'|'+LB.k,t:Date.now()}; LB=lbNew(); opRecord(bo); },900); }
+  if(lbNeed().every(function(k){ return have[k]; })){
+    /* 等一下下，收齊同一張標籤上的 STOCK NO／ITEM NO 再取長的 */
+    if(!LB.fin){ LB.fin=now; clearTimeout(opFinT); opFinT=setTimeout(function(){ if(LB.fin) lbDone('scan'); },mode==='in'?600:250); }
+    if(LB.m.length>=2 && LB.fin) { clearTimeout(opFinT); lbDone('scan'); }
+    return;
+  }
+  if(changed){ beep('tick'); renderScan(); }
+}
+function lbDone(src){
+  var rv=lbResolve(), m=lbPart(), b=LB.b, man=LB.man.slice(); LB=lbNew(); clearTimeout(opFinT);
+  if(man.length) src='manual';
+  opLast={key:b+'|'+rv.k,t:Date.now()};
+  opRecord({m:m||'',b:b,q:rv.q,k:rv.k,src:src});
+}
+/* 一筆標籤 → 檢查 → 記錄 */
+function opCheck(o){
+  var le=RL.lotErr(o.b); if(le) return le;
+  var kl=wfList(o.k); if(!kl) return '刻號格式例如 01-25、01/02/03';
+  if(mode!=='in' && (o.q===null || o.q===undefined || o.q==='')) o.q=String(kl.length);
+  if(!/^\d{1,2}$/.test(String(o.q)) || +o.q<1) return '數量要是 1~25';
+  if(+o.q!==kl.length) return 'QTY '+o.q+' 和刻號 '+wfShow(o.k)+'('+kl.length+' 片)不符,整張不收';
+  if(mode==='in' && !o.m) return '請輸入料號(STOCK NO)';
+  if(o.m && !partOf(o.m)) return '料號格式不對(要 6 碼以上英文數字)';
+  return '';
+}
+function opRecord(o){
+  flash(); pauseRead();
+  var S=OP[mode];
+  if(S && (S.wait||!S.loc)){ setVd('warn','請先刷儲位條碼',''); beep('bad'); renderScan(); return; }
+  var err=opCheck(o);
+  if(err){ setVd('bad','不收 · '+(o.b||''),err); beep('bad'); renderScan(); return; }
+  var kl=wfList(o.k), list=opRecs();
+  var dup=list.filter(function(r){ return r.b===o.b && wfList(r.k).some(function(n){ return kl.indexOf(n)>=0; }); })[0];
+  if(dup){ setVd('warn','這次已刷過 · '+o.b,wfShow(dup.k)+(dup.l?' 在 '+dup.l:'')+'。不重複記錄;刷錯的到清單刪掉再刷'); beep('part'); renderScan(); return; }
+  var r={id:devName()+'-'+(++cfg.seq),m:o.m||'',b:o.b,q:+o.q,k:wfNorm(o.k),t:stamp(),src:o.src||'scan'};
+  if(S){ r.l=S.loc; if(S.pend) r.pend=1; }
+  if(mode!=='mv') r.reason=cfg[opReasonKey()]||'';
+  list.push(r); save();
+  var here=S?list.filter(function(x){ return x.l===S.loc; }).length:list.length;
+  setVd('ok','✓ '+o.b+' '+wfShow(o.k)+(S?' → '+S.loc:' 出庫'),(o.m?o.m+' · ':'')+o.q+' 片'+(o.src==='manual'?' · 手動':'')+(S?'　這格第 '+here+' 筆':'　共 '+here+' 筆')+(r.pend?' · 臨時儲位':''));
+  beep('ok'); renderScan();
+}
+/* ---------- 畫面 ---------- */
+function opView(reading){
+  var S=OP[mode], h='', t='', sub='', rv=lbResolve(), m=lbPart();
+  $('cReason').classList.toggle('hide',mode==='mv'); $('cReasonV').textContent=cfg[opReasonKey()]||'';
+  if(S){ h=row(mode==='mv'?'搬到儲位':'儲位',S.wait?(reading?'讀取中…':'對準儲位後按下一步'):S.loc+(S.pend?'(臨時儲位)':''),S.wait?'tgt':'ok'); }
+  if(!S || !S.wait){
+    if(mode==='in' || m) h+=row('STOCK NO',m,m?'ok':'tgt');
+    h+=row('LOT NO',LB.b,LB.b?'ok':'tgt')+(mode==='in'?row('QTY',rv.q,rv.q?'ok':'tgt'):'')+row('WF ID',rv.k?wfShow(rv.k):(LB.k?wfShow(LB.k):null),rv.k?'ok':'tgt');
+  }
+  var n=opRecs().length;
+  if(S){ var here=opRecs().filter(function(x){ return x.l===S.loc; }).length;
+    t=S.wait?'① '+(mode==='mv'?'新儲位':'儲位'):'② 標籤';
+    sub=(S.wait?'':'這格 '+here+' 筆 · ')+(reading?'讀取中…':(S.wait?'對準儲位條碼後按下一步':(running?'對準標籤後按下一步':'按「開始」啟動相機')));
+    if(S.wait) setBtn('btnAlt','','hide'); else setBtn('btnAlt','改儲位','');
+  } else { t='刷標籤'; sub='已刷 '+n+' 筆 · '+(reading?'讀取中…':(running?'對準標籤後按下一步':'按「開始」啟動相機')); setBtn('btnAlt','','hide'); }
+  ['cMulti','cNext','cEmpty'].forEach(function(id){ $(id).classList.add('hide'); });
+  $('mList').classList.add('hide'); $('panel').classList.remove('multi'); $('cMode').classList.add('hide');
+  return {h:h,t:t,sub:sub};
+}
+function opCount(){ return {n:opRecs().length,l:'筆未傳回',old:opOld().length}; }
+function opStepWord(){ var S=OP[mode]; return S && S.wait?'刷讀儲位':'刷讀標籤'; }
+function opLocStep(){ var S=OP[mode]; return !!S && S.wait; }
+function opAlt(){
+  var S=OP[mode]; if(!S || S.wait) return;
+  var was=S.loc, n=opRecs().filter(function(x){ return x.l===was; }).length;
+  S.wait=true; cfg.op=OP; save(); LB=lbNew(); pauseRead();
+  setVd('warn','改儲位:對準新的儲位條碼後按「刷讀儲位」','上一格 '+was+' 共 '+n+' 筆'); renderScan();
+}
+/* ---------- 欄位框點一下＝這一欄手動輸入（使用者 2026-12-27：不用因為一欄讀不到整張重打） ---------- */
+$('cur').addEventListener('click',function(e){
+  if(!OPS[mode]) return; var r=e.target.closest&&e.target.closest('.wRow'); if(!r) return;
+  var k=(r.querySelector('.k')||{}).textContent||'', S=OP[mode];
+  if(/儲位/.test(k)){ ask({title:'輸入儲位',desc:'沒有條碼或讀不到時輸入(自動轉大寫)。',input:S&&S.loc||'',ph:'NC-1845、W03-2',ok:'確定'},function(how,v){ v=RT2L.normLoc(up(v)); if(how==='ok' && v) opSetLoc(v,'manual'); }); return; }
+  if(S && S.wait){ toast('先刷(或點一下輸入)儲位','warn'); return; }
+  var f=/STOCK/.test(k)?'m':/LOT/.test(k)?'b':/QTY/.test(k)?'q':/WF/.test(k)?'k':''; if(!f) return;
+  var rv=lbResolve(), cur0=f==='m'?(lbPart()||''):f==='b'?(LB.b||''):f==='q'?(rv.q||''):(rv.k||LB.k||'');
+  ask({title:'輸入 '+k,desc:'條碼讀不到時照標籤上的字輸入(自動轉大寫);其他欄位照樣用刷的。',input:cur0,ph:{m:'L031-RL6900B',b:'QCFQ4',q:'25',k:'01-25'}[f],ok:'確定'},function(how,v){
+    if(how!=='ok') return; v=up(v).replace(/\s+/g,''); if(!v) return;
+    var er=f==='m'?(partOf(v)?'':'料號格式不對(6 碼以上英文數字)'):f==='b'?RL.lotErr(v):f==='q'?(/^\d{1,2}$/.test(v)&&+v>=1&&+v<=25?'':'數量要 1~25'):(wfList(v.replace(/\./g,'/'))?'':'刻號格式例如 01-25、01/02/03');
+    if(er){ setVd('bad','沒有記下來',er); beep('bad'); renderScan(); return; }
+    if(f==='m') LB.m=[v]; else if(f==='b') LB.b=v; else if(f==='k'){ LB.k=wfNorm(v.replace(/\./g,'/')); LB.nums=LB.nums.filter(function(x){ return !wfList(x) || x.length!==2; }); } else { LB.nums=[v]; }
+    if(LB.man.indexOf(k)<0) LB.man.push(k); LB.hold=true; LB.t=Date.now();
+    var r2=lbResolve(), have={m:!!lbPart(),b:!!LB.b,q:!!r2.q,k:!!r2.k};
+    if(f==='q' && LB.k && !r2.q){ var bo={m:lbPart()||'',b:LB.b,q:v,k:LB.k,src:'manual'}; LB=lbNew(); opRecord(bo); return; }
+    if(lbNeed().every(function(x){ return have[x]; })){ lbDone('manual'); return; }
+    setVd('','已輸入 '+k,'其他欄位繼續刷或點一下輸入'); renderScan();
+  });
+});
+/* ---------- 手動輸入（標籤讀不到時，每一欄都可以打） ---------- */
+function opSheet(){
+  var S=OP[mode], locOnly=!!S && S.wait;
+  ['mItem','mLot','mQty','mWf','mLoc'].forEach(function(id){ $(id).value=''; });
+  $('mItemL').classList.toggle('hide',locOnly); $('mLot').parentNode.classList.toggle('hide',locOnly); $('mQtyL').classList.toggle('hide',locOnly); $('mWf').parentNode.classList.toggle('hide',locOnly); $('mLocL').classList.toggle('hide',!locOnly);
+  $('mItemL').firstChild.textContent=mode==='in'?'料號 STOCK NO':'料號 STOCK NO(可空白)';
+  $('mTitle').textContent=locOnly?'手動輸入儲位':'手動輸入'+OPN[mode]+'標籤(讀不到時)';
+  if(!locOnly){ var rv=lbResolve(); $('mItem').value=lbPart()||''; $('mLot').value=LB.b||''; $('mQty').value=rv.q||''; $('mWf').value=rv.k||LB.k||''; }
+  setTimeout(function(){ (locOnly?$('mLoc'):(mode==='in' && !$('mItem').value?$('mItem'):$('mLot'))).focus(); },60);
+}
+function opManualOk(){
+  var S=OP[mode];
+  if(S && S.wait){ var lc=RT2L.normLoc(up($('mLoc').value)); if(!lc){ $('sheetErr').textContent='請輸入儲位。'; return; } sheet(false); opSetLoc(lc,'manual'); return; }
+  var o={m:up($('mItem').value),b:up($('mLot').value),q:up($('mQty').value),k:wfNorm(up($('mWf').value).replace(/\./g,'/')),src:'manual'};
+  if(!o.q && wfList(o.k)) o.q=String(wfList(o.k).length);
+  var err=opCheck(o); if(err){ $('sheetErr').textContent=err+'。'; return; }
+  sheet(false); LB=lbNew(); opRecord(o);
+}
+/* ---------- 清單／傳回 ---------- */
+function opOpenList(){
+  var m=mode, list=opRecs(m), h='';
+  $('lstTitle').textContent='還沒傳回電腦的'+OPN[m]+'('+list.length+' 筆)';
+  $('lstNote').textContent=list.length?'刷錯的可以刪除(按兩次)。':'目前沒有。';
+  var cur0=null;
+  list.slice().reverse().forEach(function(r,i){
+    var g=m==='out'?(r.reason||''):(r.l||'');
+    if(g!==cur0){ cur0=g; h+='<h2>'+esc(g||'—')+(m!=='out' && r.pend?' · 臨時儲位':'')+'</h2>'; }
+    h+='<div class="li'+(r.pend?' wait':'')+'"><span class="n">'+(list.length-i)+'</span><div class="b"><b>'+esc(r.b)+'</b><small>'+esc(wfShow(r.k))+' · '+r.q+' 片'+(r.m?' · '+esc(r.m):'')+' · '+esc(String(r.t).slice(11,16))+(r.src==='manual'?' · 手動':'')+(r.qr?' · 已出過 QR':'')+'</small></div><button type="button" data-odel="'+esc(r.id)+'">刪除</button></div>';
+  });
+  $('lstBody').innerHTML=h||'<div class="empty">還沒有資料</div>';
+  $('lstAct').innerHTML=list.length?'<button type="button" id="lstFile">匯出檔案(備案)</button><button class="primary" type="button" id="lstSend">傳回電腦(QR)</button>':'';
+  if($('lstSend')) $('lstSend').onclick=function(){ opReturn(m); };
+  if($('lstFile')) $('lstFile').onclick=function(){ opExport(m); };
+  ovl('lst',true);
+}
+$('lstBody').addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('button[data-odel]'); if(!b) return;
+  var id=b.getAttribute('data-odel');
+  if(b.classList.contains('arm')){ opSetRecs(mode,opRecs().filter(function(r){ return r.id!==id; })); save(); renderScan(); opOpenList(); toast('已刪除',''); return; }
+  b.classList.add('arm'); b.textContent='再按一次'; setTimeout(function(){ if(b.isConnected){ b.classList.remove('arm'); b.textContent='刪除'; } },3000);
+});
+function opLines(m,recs){
+  var lines=[], cr=null, cl=null, hm=function(t){ return String(t||'').slice(11,19).replace(/:/g,''); }, cln=function(v){ return String(v==null?'':v).replace(/[|\n\r]/g,' ').trim(); };
+  recs.forEach(function(r){
+    if(m!=='mv' && r.reason!==cr){ cr=r.reason; lines.push('E|'+cln(cr)); }
+    if(m!=='out' && (r.l+(r.pend?'*':''))!==cl){ cl=r.l+(r.pend?'*':''); lines.push('L|'+cln(r.l)+(r.pend?'|P':'')); }
+    lines.push([cln(r.id),cln(r.m),r.b,r.q,wfPack(r.k),hm(r.t)].concat(r.src==='manual'?['M']:[]).join('|'));
+  });
+  return lines;
+}
+function opRid(recs){ var n=function(r){ var x=/-(\d+)$/.exec(r.id); return x?x[1]:'0'; }; return (devName()+'-'+n(recs[0])+'-'+n(recs[recs.length-1])).replace(/\|/g,'/'); }
+function opClear(m,ids){ opSetRecs(m,opRecs(m).filter(function(r){ return ids.indexOf(r.id)<0; })); save(); renderScan(); ovl('lst',false); toast('已清掉 '+ids.length+' 筆(電腦已收到)','ok'); }
+function opReturn(m){
+  m=m||mode; var recs=opRecs(m).slice(), ids=recs.map(function(r){ return r.id; });
+  if(!recs.length){ toast('沒有要傳回的資料',''); return; }
+  var k=OPK[m];
+  qrPack(k[0],[k[1],devName(),opRid(recs),stamp()].join('|'),opLines(m,recs),2000).then(function(qs){
+    var t=stamp(); opRecs(m).forEach(function(r){ if(ids.indexOf(r.id)>=0) r.qr=t; }); save();
+    showQR(qs,OPN[m]+' '+recs.length+' 筆','電腦「📱 接收手機資料」用條碼槍刷(順序不拘)',function(){ opClear(m,ids); });
+  }).catch(function(e){ toast(e.message,'bad',true); });
+}
+/* 備案檔：RT2OP1⇥種類⇥裝置⇥批次⇥時間，之後每行一筆（和 QR 內容相同） */
+function opExport(m){
+  var recs=opRecs(m).slice(), ids=recs.map(function(r){ return r.id; }); if(!recs.length) return;
+  var txt=['RT2OP1',OPK[m][1],devName(),opRid(recs),stamp()].join('\t')+'\n'+opLines(m,recs).join('\n');
+  var d=new Date(), n='RT2手機'+OPN[m]+'_'+devName()+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.txt';
+  var blob=new Blob(['\ufeff'+txt],{type:'text/plain'});
+  var t=stamp(); opRecs(m).forEach(function(r){ if(ids.indexOf(r.id)>=0) r.qr=t; }); save();
+  var after=function(){ ask({title:'電腦匯入了嗎?',desc:'電腦在「📱 接收手機資料」按「匯入檔案」選 <b>'+esc(n)+'</b>,收到後再按確定,手機會清掉這 '+recs.length+' 筆。',ok:'電腦已收到',cancel:'還沒'},function(h){ if(h==='ok') opClear(m,ids); }); };
+  try{ var f=new File([blob],n,{type:'text/plain'}); if(navigator.canShare && navigator.canShare({files:[f]})){ navigator.share({files:[f],title:n}).then(after).catch(function(){}); return; } }catch(e){}
+  var a=document.createElement('a'), url=URL.createObjectURL(blob); a.href=url; a.download=n; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000);
+  setTimeout(after,800);
+}
+/* ---------- 換日 ---------- */
+function opDayClean(){
+  lgNote();
+  var d=today(), n=0;
+  ['in','out','mv'].forEach(function(m){ var a=opRecs(m), b=a.filter(function(r){ return !(r.qr && String(r.t).slice(0,10)<d); }); n+=a.length-b.length; opSetRecs(m,b); });
+  if(n){ save(); toast('已清掉 '+n+' 筆昨天以前、已經傳回過的資料','ok'); }
+}
+function opGuard(){
+  if(askCb) return;
+  opDayClean();
+  var m=mode, old=opOld(m); if(!old.length) return;
+  if(running) stopCam();
+  ask({title:'有 '+old.length+' 筆昨天以前的'+OPN[m]+'還沒傳回電腦',desc:'最早是 <b>'+esc(String(old[0].t).slice(0,16))+'</b>。<br>先傳回電腦(電腦收過的會自動略過,不會重複'+OPN[m]+'),或確定不要了再丟掉。',ok:'傳回電腦',alt:'丟掉這些',cancel:'稍後'},function(how){
+    if(how==='ok') opReturn(m);
+    else if(how==='alt') ask({title:'確定丟掉 '+old.length+' 筆?',desc:'電腦收不到這些資料。',ok:'丟掉',cancel:'取消'},function(h2){ if(h2!=='ok') return; var ids=old.map(function(r){ return r.id; }); opSetRecs(m,opRecs(m).filter(function(r){ return ids.indexOf(r.id)<0; })); save(); renderScan(); });
+  });
+}
 
 /* ================= 解碼（沿用 R55 KGD 盤點） ================= */
 var FMT=['CODE_128','CODE_39','QR_CODE'], LINEAR=['CODE_128','CODE_39'];
@@ -4349,7 +4740,7 @@ function decodeJob(cv,o,cb){
 }
 function decodeNow(cv,o){ var img=grab(cv); return ENG.run(ENG.lum(img.data,img.width,img.height),img.width,img.height,o); }
 /* 入庫要讀料號＋批號＋QR＋儲位，不能讀到批號和 QR 就停 */
-function opt(names,bin){ return {names:names,th:true,bin:bin,max:8,stop:(mode==='ship'||((mode==='mv'||mode==='cnt')&&!LS[mode].wait))?'lw':''}; }
+function opt(names,bin){ return {names:names,th:true,bin:bin,max:8,stop:(mode==='cnt'&&!LS.cnt.wait)?'lw':''}; }
 function draw(src,sx,sy,cw,ch,scale,rot){
   var cv=$('cv'), w=Math.max(1,Math.round(cw*scale)), h=Math.max(1,Math.round(ch*scale));
   cv.width=rot?h:w; cv.height=rot?w:h;
@@ -4359,7 +4750,7 @@ function draw(src,sx,sy,cw,ch,scale,rot){
   c.drawImage(src,sx,sy,cw,ch,0,0,w,h); c.restore();
   return cv;
 }
-function onDets(dets,force){ if(gate && !force) return; if(mode==='in') inDets(dets); else if(mode==='mv'||mode==='cnt') sessDets(dets); else shipDets(dets); }
+function onDets(dets,force){ if(gate && !force) return; if(OPS[mode]){ opDets(dets); return; } if(mode==='in') inDets(dets); else if(mode==='mv'||mode==='cnt') sessDets(dets); else shipDets(dets); }
 
 /* ================= 相機 ================= */
 var stream=null, running=false, native=null, tickN=0, torchOn=false, wake=null, wantCam=false, rotPref=false;
@@ -4434,6 +4825,7 @@ function stopCam(){
 }
 function startCam(){
   if(running||starting) return;
+  if(OPS[mode] && opOld().length){ opGuard(); return; }
   if(mode==='in' && oldIn().length){ guardIn(); return; }
   if(mode==='ship' && oldDone().length){ guardShip(); return; }
   if((mode==='mv'||mode==='cnt') && oldSess(mode).length){ guardSess(); return; }
@@ -4528,7 +4920,7 @@ function unmountFrame(){
 }
 function setMode(m,sub){
   if(m==='inner') m=sub||cfg.sub||'in';           /* 舊的呼叫方式 */
-  m='cnt';   /* v1.7.2（使用者 2026-12-19）外廠分頁拿掉（暫時沒有要用，程式保留）；之前停在外廠的改回入庫 */
+  if(['in','out','mv','cnt'].indexOf(m)<0) m='cnt';   /* v1.7.2（使用者 2026-12-19）外廠分頁拿掉（暫時沒有要用，程式保留）；之前停在外廠的改回入庫 */
   cfg.mode=m; if(m!=='recv' && m!=='ship') cfg.sub=m; save();
   Array.prototype.forEach.call(document.querySelectorAll('#mseg button'),function(b){ b.classList.toggle('on',b.getAttribute('data-m')===m); });
   $('bnav').classList.toggle('hide',m==='recv');
@@ -4538,9 +4930,11 @@ function setMode(m,sub){
     return;
   }
   unmountFrame(); $('vFrame').classList.remove('on'); $('vScan').classList.add('on');
-  if(m!==mode){ mode=m; cur={lot:null,wf:null,t:0}; setVd('idle','',''); pauseRead(); }
+  if(m!==mode){ mode=m; cur={lot:null,wf:null,t:0}; LB=lbNew(); opLast={key:'',t:0}; setVd('idle','',''); pauseRead(); }
+  if(OPS[m]) opReasonOpts(); $('cur').classList.toggle('ops',!!OPS[m]);
   renderScan(); syncChips(); autoCam();
-  if(mode==='in' && oldIn().length) guardIn();
+  if(OPS[mode]){ if(opOld().length) opGuard(); }
+  else if(mode==='in' && oldIn().length) guardIn();
   else if(mode==='ship' && oldDone().length) guardShip();
   else if((mode==='mv'||mode==='cnt') && oldSess(mode).length) guardSess();
 }
@@ -4558,7 +4952,7 @@ $('btnSet').onclick=function(){ if(running) stopCam(); pauseRead(); ovl('setv',t
 $('setClose').onclick=function(){ ovl('setv',false); };
 var wipeArm=0;
 $('btnWipe').onclick=function(){
-  if(wipeArm && Date.now()-wipeArm<3000){ wipeArm=0; D.cntRecs=[]; LS.cnt.wait=true; save(); renderScan(); toast('已清空','ok'); this.firstChild.textContent='清空盤點資料'; return; }
+  if(wipeArm && Date.now()-wipeArm<3000){ wipeArm=0; D.cntRecs=[]; D.rIn=[]; D.rOut=[]; D.rMv=[]; LS.cnt.wait=true; OP.in.wait=true; OP.mv.wait=true; save(); renderScan(); toast('已清空','ok'); this.firstChild.textContent='清空入庫、出庫、移位、盤點資料'; return; }
   wipeArm=Date.now(); this.firstChild.textContent='再按一次確認清空';
 };
 function askName(){
@@ -4588,7 +4982,7 @@ window.__phoneSendRecv=function(d){
   }).catch(function(e){ toast(e.message,'bad',true); });
 };
 
-window.__m={go:function(){ gate=false; },feed:function(d){ onDets(d); },gate:function(){ return gate; },state:function(){ return {D:D,cfg:cfg,IC:IC,mode:mode,vd:vdS,LS:LS,gate:gate}; },sessAdd:sessAdd,nextLoc:nextLoc,cntText:function(){ return cntText(D.cntRecs); },cntQR:function(){ return qrPack('RT',['T1',devName(),cntRid(D.cntRecs),stamp()].join('|'),cntLines(D.cntRecs),2400); },cntBtn:cntBtn,cntSetLoc:cntSetLoc,dets:function(d){ onDets(d,true); },judge:shipJudge,loadOrder:loadOrder,feedOrderQR:feedOrderQR,inQR:function(){ var recs=D.inRecs.slice(); return qrPack('RI',['I1',devName(),'T-'+Date.now().toString(36).toUpperCase(),stamp()].join('|'),inLines(recs),2000); },
+window.__m={ops:function(){ return {OP:OP,D:D,LB:LB,cfg:cfg,mode:mode}; },opLines:opLines,opDayClean:opDayClean,go:function(){ gate=false; },feed:function(d){ onDets(d); },gate:function(){ return gate; },state:function(){ return {D:D,cfg:cfg,IC:IC,mode:mode,vd:vdS,LS:LS,gate:gate}; },sessAdd:sessAdd,nextLoc:nextLoc,cntText:function(){ return cntText(D.cntRecs); },cntQR:function(){ return qrPack('RT',['T1',devName(),cntRid(D.cntRecs),stamp()].join('|'),cntLines(D.cntRecs),2400); },cntBtn:cntBtn,cntSetLoc:cntSetLoc,dets:function(d){ onDets(d,true); },judge:shipJudge,loadOrder:loadOrder,feedOrderQR:feedOrderQR,inQR:function(){ var recs=D.inRecs.slice(); return qrPack('RI',['I1',devName(),'T-'+Date.now().toString(36).toUpperCase(),stamp()].join('|'),inLines(recs),2000); },
   shipQR:function(){ return qrPack('RR',['R1',devName(),'T-'+Date.now().toString(36).toUpperCase(),stamp()].join('|'),shipLines(doneOrders()),2000); },qrList:function(){ return qrList; },setMode:setMode,finishAll:function(r){ var o=activeOrder(); o.items.forEach(function(i){ if(i.st!=='ok') i.rs=r||'N'; }); $('finOk').click(); },openFinish:openFinish};
 
 (function(){
@@ -4599,7 +4993,7 @@ window.__m={go:function(){ gate=false; },feed:function(d){ onDets(d); },gate:fun
 })();
 $('verMsg').textContent='RT2 手機端 '+VER;
 load(); if(cfg.ls && cfg.ls.mv && cfg.ls.cnt) LS=cfg.ls; cfg.ls=LS; bindCfg(); reasonOpts(); syncChips(); syncMain(); initNative(); initPool();
-setMode('cnt');
+if(cfg.op && cfg.op.in && cfg.op.mv) OP=cfg.op; cfg.op=OP; opDayClean(); setMode(cfg.mode||'cnt');
 if(!cfg.dev) askName();
 })();
 
